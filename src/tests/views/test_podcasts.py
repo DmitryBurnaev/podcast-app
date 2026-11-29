@@ -1,11 +1,13 @@
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, create_autospec
 
 import pytest
 from litestar.response import File
 
+from src.modules.db.models import Podcast
 from src.modules.db.models.media import MediaType
+from src.modules.db.repositories import FileRepository
 from src.modules.views.podcasts import (
     PodcastCoverController,
     PodcastsController,
@@ -156,15 +158,13 @@ class TestPodcastCoverController:
         tmp_path: Path,
     ) -> None:
         image = make_file(type=MediaType.IMAGE, path="images/cover.jpg")
-        podcast = make_podcast()
-        podcast.image_id = image.id
-        podcast.image = image
         cached_path = tmp_path / "cover.jpg"
-        repository = SimpleNamespace(get=AsyncMock(return_value=podcast))
+        repository = create_autospec(FileRepository, instance=True, spec_set=True)
+        repository.get_cover_for.return_value = image
         cover_service = SimpleNamespace(get_or_download=AsyncMock(return_value=cached_path))
         monkeypatch.setattr("src.modules.views.podcasts.SASessionUOW", lambda: MockUOW())
         monkeypatch.setattr(
-            "src.modules.views.podcasts.PodcastRepository",
+            "src.modules.views.podcasts.FileRepository",
             Mock(return_value=repository),
         )
         monkeypatch.setattr(
@@ -180,34 +180,26 @@ class TestPodcastCoverController:
         assert result.file_path == cached_path
         assert result.filename == "cover.jpg"
         assert result.media_type == "image/jpeg"
-        repository.get.assert_awaited_once_with(1)
+        repository.get_cover_for.assert_awaited_once_with(Podcast, 1)
         cover_service.get_or_download.assert_awaited_once_with(
             file_obj=image,
             cache_dir_prefix="podcasts",
             cache_file_prefix="podcast_cover",
         )
 
-    @pytest.mark.parametrize(
-        "podcast",
-        [
-            None,
-            make_podcast(),
-        ],
-    )
+    @pytest.mark.parametrize("missing_podcast", [True, False])
     async def test_get_cover__podcast_or_image_missing__fail(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        podcast: object | None,
+        missing_podcast: bool,
     ) -> None:
-        repository = SimpleNamespace(
-            get=AsyncMock(
-                side_effect=(NotFoundError("Podcast not found") if podcast is None else None),
-                return_value=podcast,
-            )
-        )
+        repository = create_autospec(FileRepository, instance=True, spec_set=True)
+        repository.get_cover_for.return_value = None
+        if missing_podcast:
+            repository.get_cover_for.side_effect = NotFoundError("Podcast not found")
         monkeypatch.setattr("src.modules.views.podcasts.SASessionUOW", lambda: MockUOW())
         monkeypatch.setattr(
-            "src.modules.views.podcasts.PodcastRepository",
+            "src.modules.views.podcasts.FileRepository",
             Mock(return_value=repository),
         )
 

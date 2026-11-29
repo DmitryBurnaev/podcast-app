@@ -10,7 +10,8 @@ from litestar.response import File, Template
 from src.modules.common.exceptions import NotFoundError
 from src.modules.db import SASessionUOW
 from src.modules.db.models import File as MediaFile
-from src.modules.db.repositories import EpisodeRepository, PodcastRepository
+from src.modules.db.models import Podcast
+from src.modules.db.repositories import EpisodeRepository, FileRepository, PodcastRepository
 from src.modules.common.types import OwnerScope
 from src.modules.services.cover import CoverService
 from src.modules.services.statistic import StatisticService
@@ -97,12 +98,10 @@ class PodcastCoverController(BaseViewController):
         """Return podcast cover image; download from S3 or source_url and cache."""
 
         async with SASessionUOW() as uow:
-            podcast_repository = PodcastRepository(session=uow.session, scope=user_scope)
-            podcast = await podcast_repository.get(podcast_id)
-            if not podcast.image_id or not podcast.image:
+            files = FileRepository(session=uow.session, scope=user_scope)
+            image = await files.get_cover_for(Podcast, podcast_id)
+            if image is None:
                 raise NotFoundError(f"Podcast {podcast_id} has no cover image")
-
-            image = podcast.image
 
         cover_service = CoverService()
         cached_path = await cover_service.get_or_download(
