@@ -57,13 +57,16 @@ class TestPBKDF2PasswordHasher:
         assert verified is False
         assert reason in message
 
-    def test_verify__unexpected_algorithm__fail(self) -> None:
-        encoded = "argon2$180000$static-salt$hash"
+    def test_verify__unexpected_algorithm__fails_without_logging_it(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        encoded = "unexpected-hash-field$180000$static-salt$hash"
 
         verified, reason = PBKDF2PasswordHasher().verify("secret", encoded)
 
         assert verified is False
         assert reason == "Algorithm mismatch"
+        assert "unexpected-hash-field" not in caplog.text
 
     @pytest.mark.parametrize(
         ("password", "salt", "error"),

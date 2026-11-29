@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 import botocore.exceptions
 import pytest
 from pydantic import SecretStr, ValidationError
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from src.modules.common.exceptions import NotSupportedError, StorageConfigurationError
 from src.modules.services.storage import (
@@ -158,11 +159,15 @@ class TestStorageS3Operations:
         s3.generate_presigned_url.assert_not_called()
         redis.async_set.assert_not_awaited()
 
-    async def test_get_presigned_url__stores_generated_url(
+    @pytest.mark.parametrize(("signature_lifetime", "cache_lifetime"), [(600, 120), (60, 30)])
+    async def test_get_presigned_url__stores_generated_url_with_valid_ttl(
         self,
         monkeypatch: pytest.MonkeyPatch,
+        signature_lifetime: int,
+        cache_lifetime: int,
     ) -> None:
         storage, s3 = _make_storage()
+        storage.settings.s3.link_expires_in = signature_lifetime
         s3.generate_presigned_url.return_value = "generated"
         redis = SimpleNamespace(async_get=AsyncMock(return_value=None), async_set=AsyncMock())
         monkeypatch.setattr("src.modules.services.storage.RedisClient", lambda: redis)
@@ -170,11 +175,26 @@ class TestStorageS3Operations:
         result = await storage.get_presigned_url("audio/source.mp3")
 
         assert result == "generated"
+        (cache_key,) = redis.async_get.await_args.args
+        assert cache_key.startswith("s3:presigned:")
         redis.async_set.assert_awaited_once_with(
-            "audio/source.mp3",
+            cache_key,
             value="generated",
-            ttl=120,
+            ttl=cache_lifetime,
         )
+
+    async def test_get_presigned_url__redis_unavailable__returns_signed_url(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        storage, s3 = _make_storage()
+        redis = SimpleNamespace(
+            async_get=AsyncMock(side_effect=RedisConnectionError),
+            async_set=AsyncMock(side_effect=RedisConnectionError),
+        )
+        monkeypatch.setattr("src.modules.services.storage.RedisClient", lambda: redis)
+
+        assert await storage.get_presigned_url("audio/source.mp3") == "presigned"
+        s3.generate_presigned_url.assert_awaited_once()
 
     async def test_run_with_client__client_error__returns_error_code(self) -> None:
         storage, _ = _make_storage(

@@ -28,12 +28,21 @@ services:
   web:
     <<: *app
     container_name: podcast-app-web
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          cpus: ${WEB_CPU_LIMIT:-1.0}
+          memory: ${WEB_MEMORY_LIMIT:-1g}
     ports:
       - "127.0.0.1:${APP_PORT:-8003}:${APP_PORT:-8003}"
+    volumes:
+      - cover-cache:/app/.local/media_cache/episodes_cover
     environment:
       <<: *runtime
       APP_SERVICE: web
       APP_PORT: ${APP_PORT:-8003}
+      MEDIA_CACHE_DIR: /app/.local/media_cache/episodes_cover
     healthcheck:
       test: ["CMD", "python", "-m", "src.healthcheck", "web"]
       interval: 10s
@@ -44,6 +53,12 @@ services:
   background:
     <<: *app
     container_name: podcast-app-background
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          cpus: ${WORKER_CPU_LIMIT:-2.0}
+          memory: ${WORKER_MEMORY_LIMIT:-2g}
     environment:
       <<: *runtime
       APP_SERVICE: background
@@ -56,6 +71,9 @@ services:
       timeout: 10s
       retries: 5
       start_period: 30s
+
+volumes:
+  cover-cache:
 
 networks:
   storage:

@@ -63,11 +63,11 @@ class PBKDF2PasswordHasher:
 
         except ValueError as exc:
             err_message = f"Encoded password has incompatible format: {exc}"
-            logger.warning(err_message)
+            logger.warning("Encoded password has incompatible format")
             return False, err_message
 
         if algorithm != self.algorithm:
-            logger.warning("Unexpected algorithm: %s", algorithm)
+            logger.warning("Unexpected password hash algorithm")
             return False, "Algorithm mismatch"
 
         encoded_2 = self.encode(password, salt)

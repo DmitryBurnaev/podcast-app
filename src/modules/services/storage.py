@@ -1,6 +1,8 @@
 import asyncio
 import enum
+import hashlib
 import inspect
+import json
 import logging
 import mimetypes
 import os
@@ -13,6 +15,7 @@ from typing import Any, Awaitable, cast, Optional, Protocol, Self
 
 import aioboto3
 import botocore.exceptions
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.modules.common.exceptions import NotSupportedError, StorageConfigurationError
@@ -386,32 +389,43 @@ class StorageS3:
 
     async def get_presigned_url(self, remote_path: str) -> str:
         """Get or create cached presigned URL for object."""
-        redis = RedisClient()
-        cached_url = await redis.async_get(remote_path)
-        if isinstance(cached_url, str) and cached_url:
-            return cached_url
+        settings = self.settings.s3
+        # A cached link must still have time left for playback to start and request ranges.
+        ttl = min(settings.link_cache_expires_in, settings.link_expires_in // 2)
+        redis = RedisClient() if ttl else None
+        cache_identity = json.dumps(
+            [settings.storage_url, settings.bucket_name, settings.link_expires_in, ttl, remote_path]
+        )
+        cache_key = f"s3:presigned:{hashlib.sha256(cache_identity.encode()).hexdigest()}"
+        if redis is not None:
+            try:
+                cached_url = await redis.async_get(cache_key)
+                if isinstance(cached_url, str) and cached_url:
+                    return cached_url
+
+            except RedisError, json.JSONDecodeError:
+                logger.warning("Could not read cached S3 link")
 
         async def _presign(s3: Any) -> str:
             # aioboto3 client may return a coroutine; botocore sync client returns str.
             raw = s3.generate_presigned_url(
                 ClientMethod="get_object",
                 Params={
-                    "Bucket": self.settings.s3.bucket_name,
+                    "Bucket": settings.bucket_name,
                     "Key": remote_path,
                 },
-                ExpiresIn=self.settings.s3.link_expires_in,
+                ExpiresIn=settings.link_expires_in,
             )
             if inspect.isawaitable(raw):
                 raw = await raw
             return raw
 
         _, url = await self._run_with_client(_presign)
-        if url:
-            await redis.async_set(
-                remote_path,
-                value=url,
-                ttl=self.settings.s3.link_cache_expires_in,
-            )
+        if url and redis is not None:
+            try:
+                await redis.async_set(cache_key, value=url, ttl=ttl)
+            except RedisError:
+                logger.warning("Could not cache S3 link")
 
         return url or ""
 

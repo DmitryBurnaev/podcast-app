@@ -200,19 +200,24 @@ class TestDownloadEpisodeTaskSteps:
 
         assert result == 456
         task._update_files.assert_awaited_once_with(episode, {"path": "audio/result.mp3"})
-        task.storage.get_file_size.assert_awaited_once_with("episode.mp3")
+        task.storage.get_file_size.assert_awaited_once_with(dst_path="audio/result.mp3")
 
-    async def test_upload_file__failure__marks_episode_error(
+    @pytest.mark.parametrize("remote_path", [None, "audio/result.mp3"])
+    async def test_upload_file__failure_or_empty_object__marks_episode_error(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
+        remote_path: str | None,
     ) -> None:
         episode = _episode_with_audio()
         task = DownloadEpisodeTask(db_session=MockSession())
+        task.storage = MockStorageS3()
+        task.storage.get_file_size.return_value = 0
         task._update_episodes = AsyncMock()
+        task._update_files = AsyncMock()
         monkeypatch.setattr(
             "src.modules.tasks.download.processing_utils.upload_episode",
-            AsyncMock(return_value=None),
+            AsyncMock(return_value=remote_path),
         )
 
         with pytest.raises(DownloadingInterrupted) as exc:
@@ -220,6 +225,7 @@ class TestDownloadEpisodeTaskSteps:
 
         assert exc.value.code == TaskResultCode.ERROR
         task._update_episodes.assert_awaited_once_with(episode, {"status": EpisodeStatus.ERROR})
+        task._update_files.assert_not_awaited()
 
     async def test_update_all_rss__regenerates_sorted_podcast_ids(
         self,
@@ -264,19 +270,22 @@ class TestUploadedEpisodeTask:
         task = UploadedEpisodeTask(db_session=MockSession())
         task.storage = MockStorageS3()
         task.storage.get_file_size.return_value = 1
-        task.episode_repository = SimpleNamespace(get=AsyncMock(return_value=episode))
+        task.episode_repository = SimpleNamespace(
+            get=AsyncMock(return_value=episode), update=AsyncMock()
+        )
 
         with pytest.raises(DownloadingInterrupted) as exc:
             await task.perform_run(episode_id=1)
 
         assert exc.value.code == TaskResultCode.ERROR
+        task.episode_repository.update.assert_awaited_once_with(episode, status=EpisodeStatus.ERROR)
 
     async def test_perform_run__copies_and_publishes(self) -> None:
         episode = _episode_with_audio(status=EpisodeStatus.NEW)
         task = UploadedEpisodeTask(db_session=MockSession())
         task._uow = MockUOW(task.db_session)
         task.storage = MockStorageS3()
-        task.storage.get_file_size.side_effect = [episode.audio.size, 999]
+        task.storage.get_file_size.side_effect = [episode.audio.size, episode.audio.size]
         task.episode_repository = SimpleNamespace(
             get=AsyncMock(return_value=episode),
             update=AsyncMock(),
@@ -296,7 +305,7 @@ class TestUploadedEpisodeTask:
         task.file_repository.update.assert_awaited_once_with(
             episode.audio,
             path="audio/final.mp3",
-            size=999,
+            size=episode.audio.size,
             available=True,
         )
         task.db_session.flush.assert_awaited_once_with()

@@ -158,7 +158,7 @@ class AppSettings(BaseSettings):
     default_podcast_cover: str = "podcast-default.jpg"
     media_cache_dir: Path = Field(
         default_factory=lambda: ROOT_DIR / ".local" / "media_cache" / "episodes_cover",
-        description="Local directory for cached episode cover images (env: MEDIA_CACHE_DIR)",
+        description="Local directory for cached podcast and episode covers (env: MEDIA_CACHE_DIR)",
     )
     auth_password_hash_algorithm: str = "pbkdf2_sha256"
     auth_password_hash_iterations: int = 180000

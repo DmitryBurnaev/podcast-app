@@ -56,5 +56,5 @@ class BaseModelView(ModelView):
         if hasattr(self.model, "owner_id"):
             data["owner_id"] = request.session["user_id"]
 
-        logger.info("[admin] Inserting new model data: %s", data)
+        logger.info("[admin] Inserting model %s", self.model.__name__)
         return await super().insert_model(request, data)

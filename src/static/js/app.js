@@ -934,6 +934,7 @@
         };
         play.addEventListener('click', async () => {
             try {
+                if (audio.error) audio.load();
                 if (audio.paused) await audio.play(); else audio.pause();
                 feedback(byId('player-feedback'), '');
             } catch {

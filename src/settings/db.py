@@ -88,8 +88,10 @@ class S3Settings(BaseSettings):
     bucket_images_path: str = "images/"
     bucket_tmp_audio_path: str = "tmp/audio/"
     bucket_tmp_images_path: str = "tmp/images/"
-    link_expires_in: int = Field(default=600, description="S3 link exp time in seconds")
-    link_cache_expires_in: int = Field(default=120, description="S3 link cache exp time in seconds")
+    link_expires_in: int = Field(default=600, gt=0, description="S3 link lifetime in seconds")
+    link_cache_expires_in: int = Field(
+        default=120, ge=0, description="S3 link cache lifetime in seconds (0 disables caching)"
+    )
 
     @cached_property
     def bucket_episode_images_path(self) -> Path:

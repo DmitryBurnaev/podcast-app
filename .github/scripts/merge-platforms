@@ -4,8 +4,9 @@ set -euo pipefail
 image=${1:?Image name is required}
 version=${2:?Version is required}
 digests=${3:?Digest directory is required}
+extra_tag=${4:-}
 
-# Validate both native builds before publishing either shared tag.
+# Validate both native builds before publishing the manifest.
 images=()
 for arch in amd64 arm64; do
     IFS= read -r digest < "$digests/$arch"
@@ -16,7 +17,8 @@ for arch in amd64 arm64; do
     images+=("$image@$digest")
 done
 
-docker buildx imagetools create \
-    --tag "$image:$version" \
-    --tag "$image:latest" \
-    "${images[@]}"
+tags=(--tag "$image:$version")
+if [[ -n "$extra_tag" ]]; then
+    tags+=(--tag "$image:$extra_tag")
+fi
+docker buildx imagetools create "${tags[@]}" "${images[@]}"
