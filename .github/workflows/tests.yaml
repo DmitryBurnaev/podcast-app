@@ -100,10 +100,11 @@ jobs:
       - name: Validate production configuration
         run: |
           staging=$(mktemp -d)
-          cp etc/docker-compose.yml "$staging/docker-compose.yml"
+          trap 'rm -rf "$staging"' EXIT
+          bash .github/scripts/package-release podcast-app:0.0.0 0.0.0 "$staging/deployment-kit.tar.gz"
+          tar -xzf "$staging/deployment-kit.tar.gz" -C "$staging"
           cp .github/ci.env "$staging/.env"
-          printf 'DOCKER_IMAGE=podcast-app:check\nDOCKER_IMAGE_TAG=check\n' > "$staging/.version"
           docker compose --env-file "$staging/.env" --env-file "$staging/.version" -f "$staging/docker-compose.yml" config --quiet
-          sudo install -Dm755 etc/bin/start /opt/podcast-app/bin/start
-          sudo install -Dm755 etc/bin/stop /opt/podcast-app/bin/stop
-          systemd-analyze verify etc/podcast-app.service
+          sudo install -Dm755 "$staging/bin/start" /opt/podcast-app/bin/start
+          sudo install -Dm755 "$staging/bin/stop" /opt/podcast-app/bin/stop
+          systemd-analyze verify "$staging/podcast-app.service"

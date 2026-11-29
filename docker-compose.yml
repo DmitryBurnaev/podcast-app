@@ -15,7 +15,7 @@ services:
     environment:
       APP_SERVICE: web
       APP_PORT: ${APP_PORT:-8003}
-      APP_VERSION: ${DOCKER_IMAGE_TAG:-latest}
+      APP_VERSION: ${APP_VERSION:-latest}
       DB_HOST: db
       REDIS_HOST: redis
     depends_on:
@@ -43,7 +43,7 @@ services:
       - ${APP_ENV_FILE:-.env}
     environment:
       APP_SERVICE: background
-      APP_VERSION: ${DOCKER_IMAGE_TAG:-latest}
+      APP_VERSION: ${APP_VERSION:-latest}
       DB_HOST: db
       REDIS_HOST: redis
     depends_on:

@@ -127,11 +127,10 @@ delete objects. The endpoint used for presigned media/RSS URLs must also be
 reachable by clients. Configure bucket CORS for your HTTPS site when required
 by the browser's media access.
 
-The kit's `.version` selects both `DOCKER_IMAGE` (the complete versioned GHCR
-reference) and `DOCKER_IMAGE_TAG` (the application version). Management scripts
-pass `.env` and then `.version` to Compose; `.version` takes precedence for image
-selection, including over exported image variables. They do not execute dotenv
-files as shell scripts. Do not put image selection in `.env`.
+The kit's `.version` supplies `DOCKER_IMAGE` (the complete versioned GHCR reference)
+and `APP_VERSION` (the application version). Management scripts pass `.env` and
+then `.version` to Compose and clear exported image and version variables, so
+the release controls both values.
 
 ### 4. Configure image access and systemd
 

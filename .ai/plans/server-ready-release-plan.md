@@ -62,7 +62,7 @@ media-processing requirements.
 - Document external S3 configuration, required secrets, application URL, ports,
   and writable directories.
 - Use `.env` for runtime configuration and `.version` for the selected
-  `DOCKER_IMAGE` and `DOCKER_IMAGE_TAG`, consistently across scripts and Compose.
+  `DOCKER_IMAGE` and `APP_VERSION`, consistently across scripts and Compose.
 
 ### Production deployment and systemd
 

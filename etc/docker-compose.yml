@@ -1,6 +1,7 @@
 name: podcast-app
 
 x-runtime: &runtime
+  APP_VERSION: ${APP_VERSION:?Set APP_VERSION in .version}
   DB_HOST: ${DB_HOST:?Set DB_HOST to the external PostgreSQL network alias}
   DB_USER: ${DB_USER:?Set DB_USER in .env}
   DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
@@ -33,7 +34,6 @@ services:
       <<: *runtime
       APP_SERVICE: web
       APP_PORT: ${APP_PORT:-8003}
-      APP_VERSION: ${APP_VERSION:?Set APP_VERSION in .version}
     healthcheck:
       test: ["CMD", "python", "-m", "src.healthcheck", "web"]
       interval: 10s
@@ -47,7 +47,6 @@ services:
     environment:
       <<: *runtime
       APP_SERVICE: background
-      APP_VERSION: ${APP_VERSION:?Set APP_VERSION in .version}
     depends_on:
       web:
         condition: service_healthy
