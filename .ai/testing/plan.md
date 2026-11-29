@@ -125,6 +125,9 @@
       на нативных AMD64 и ARM64 runners для PR и push в `main`. Release
       использует те же reusable checks. Hosted-проверка обеих платформ
       ожидает запуска GitHub Actions на PR.
+    - **Проверки на AMD64, 2026-11-28, issue #25.** `tests.yaml` выполняет
+      проверки для PR, push в `main` и релизов на AMD64. Релиз собирает и
+      публикует образы для AMD64 и ARM64 и проверяет обе платформы в manifest.
   - [ ] **P9b — завершить типизацию тестов и coverage >= 90%.** Текущие gates
     не вводят недостигнутый coverage threshold и не закрывают оставшиеся
     этапы P6–P8.

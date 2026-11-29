@@ -26,13 +26,14 @@ x-app: &app
 services:
   web:
     <<: *app
+    container_name: podcast-app-web
     ports:
       - "127.0.0.1:${APP_PORT:-8003}:${APP_PORT:-8003}"
     environment:
       <<: *runtime
       APP_SERVICE: web
       APP_PORT: ${APP_PORT:-8003}
-      APP_VERSION: ${DOCKER_IMAGE_TAG:?Set DOCKER_IMAGE_TAG in .version}
+      APP_VERSION: ${APP_VERSION:?Set APP_VERSION in .version}
     healthcheck:
       test: ["CMD", "python", "-m", "src.healthcheck", "web"]
       interval: 10s
@@ -42,10 +43,11 @@ services:
 
   background:
     <<: *app
+    container_name: podcast-app-background
     environment:
       <<: *runtime
       APP_SERVICE: background
-      APP_VERSION: ${DOCKER_IMAGE_TAG:?Set DOCKER_IMAGE_TAG in .version}
+      APP_VERSION: ${APP_VERSION:?Set APP_VERSION in .version}
     depends_on:
       web:
         condition: service_healthy
