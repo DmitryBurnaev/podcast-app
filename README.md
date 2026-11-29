@@ -127,9 +127,11 @@ branch to build. The workflow takes the issue number from a branch such as
 `feature/27-first-install-fixes` or `bugfix/27-audio`. Set `issue_id` explicitly
 to override that number or to build a branch with a different name.
 
-After checks pass, the workflow publishes `dev-<issue-id>-<full-commit-sha>`
-to GHCR with both `linux/amd64` and `linux/arm64`. GitHub Releases, the `latest`
-tag, and production deployment run on version-tag pushes.
+After checks pass, the workflow publishes `X.Y.Z-dev-<issue-id>-YYYYMMDDThh-mm-ss`
+to GHCR with both `linux/amd64` and `linux/arm64`. It uses the highest existing
+`X.Y.Z` Git tag and the time in `Europe/Moscow` when the run prepares the tag.
+The timestamp uses hyphens because GHCR disallows colons inside tags. GitHub Releases,
+the `latest` tag, and production deployment run on version-tag pushes.
 
 ### Trivy scans
 

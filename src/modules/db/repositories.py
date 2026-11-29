@@ -36,7 +36,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.engine import Result, ScalarResult
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import load_only, raiseload, selectinload
 from sqlalchemy.sql.elements import SQLCoreOperations
 from sqlalchemy.sql.operators import isnot
 from sqlalchemy.sql.roles import ColumnsClauseRole
@@ -863,6 +863,31 @@ class FileRepository(BaseRepository[File]):
     model = File
     scope_field = "owner_id"
     scope_default = SystemScope.ALL
+
+    async def get_cover_for(
+        self, parent: type[Episode] | type[Podcast], parent_id: int
+    ) -> File | None:
+        """Get a cover by its owning episode or podcast without loading relationships."""
+        if not isinstance(self.scope, OwnerScope):
+            raise ValueError("FileRepository.get_cover_for() requires OwnerScope")
+
+        statement = (
+            select(parent.id, File)
+            .select_from(parent)
+            .outerjoin(File, parent.image_id == File.id)
+            .where(parent.id == parent_id, parent.owner_id == self.scope.user_id)
+            .options(
+                load_only(
+                    File.type, File.path, File.source_url, File.public, File.hash, raiseload=True
+                ),
+                raiseload("*"),
+            )
+        )
+        row = (await self.session.execute(statement)).one_or_none()
+        if row is None:
+            raise NotFoundError(f"No instance with id {parent_id} found")
+
+        return row[1]
 
     async def get_total_size(self) -> int:
         """Return the total size of all file rows in bytes."""

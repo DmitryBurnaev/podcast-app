@@ -39,19 +39,15 @@ class CoverService:
 
         cached_path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Publish only complete files. Concurrent requests each own their temporary file.
-        with tempfile.NamedTemporaryFile(dir=cached_path.parent, delete=False) as temp_file:
-            temp_path = Path(temp_file.name)
-
-        try:
+        # Download on the same filesystem so publishing the completed file is atomic.
+        with tempfile.TemporaryDirectory(dir=cached_path.parent) as download_dir:
+            temp_path = Path(download_dir) / cache_filename
             if file_obj.public and file_obj.source_url:
                 await self._download_from_url(source, temp_path, file_obj.type.value)
             else:
                 await self._download_from_s3(source, temp_path, file_obj.type.value)
 
             temp_path.replace(cached_path)
-        finally:
-            temp_path.unlink(missing_ok=True)
 
         return cached_path
 

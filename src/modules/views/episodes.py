@@ -14,10 +14,12 @@ from litestar.status_codes import HTTP_201_CREATED
 from pydantic import ValidationError
 
 from src.modules.common.constants import EpisodeStatus
+from src.modules.common.exceptions import NotFoundError
 from src.modules.common.types import AppRequest, OwnerScope
 from src.modules.db import SASessionUOW
+from src.modules.db.models import Episode
 from src.modules.db.models import File as MediaFile
-from src.modules.db.repositories import EpisodeRepository, PodcastRepository
+from src.modules.db.repositories import EpisodeRepository, FileRepository, PodcastRepository
 from src.modules.schemas.episodes import EpisodeCreateNestedSchema, EpisodeCreateSchema
 from src.modules.services.cover import CoverService
 from src.modules.services.episodes_operations import PodcastEpisodeOperations
@@ -241,15 +243,14 @@ class EpisodeCoverController(BaseViewController):
     ) -> File:
         """Return episode cover image; download from S3 or source_url and cache."""
         async with SASessionUOW() as uow:
-            episode_repository = EpisodeRepository(session=uow.session, scope=user_scope)
-            episode = await episode_repository.first(episode_id)
-            if not episode:
-                raise NotFoundException(f"Episode with id {episode_id} not found")
+            files = FileRepository(session=uow.session, scope=user_scope)
+            try:
+                image = await files.get_cover_for(Episode, episode_id)
+            except NotFoundError as exc:
+                raise NotFoundException(f"Episode with id {episode_id} not found") from exc
 
-            if not episode.image_id or not episode.image:
+            if image is None:
                 raise NotFoundException(f"Episode {episode_id} has no cover image")
-
-            image = episode.image
 
         try:
             cached_path = await CoverService().get_or_download(
