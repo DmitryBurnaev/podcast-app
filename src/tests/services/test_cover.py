@@ -21,7 +21,8 @@ class TestCoverServiceCache:
         assert ext == "png"
 
     def test_cache_key_and_ext__uses_source_url(self) -> None:
-        file_obj = make_file(type=MediaType.IMAGE, path="")
+        file_obj = make_file(type=MediaType.IMAGE, path="images/cover.png")
+        file_obj.public = True
         file_obj.source_url = "https://example.com/assets/cover.webp?size=1"
 
         cache_key, ext = CoverService._cache_key_and_ext(file_obj)
@@ -42,22 +43,24 @@ class TestCoverServiceCache:
         assert filename.startswith("episode_")
         assert filename.endswith(".png")
 
+    @pytest.mark.parametrize("category", ["episodes", "podcasts"])
     async def test_get_or_download__cached__returns_existing_path(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
+        category: str,
     ) -> None:
         settings = SimpleNamespace(media_cache_dir=tmp_path)
         monkeypatch.setattr("src.modules.services.cover.get_app_settings", lambda: settings)
-        file_obj = make_file(type=MediaType.IMAGE, path="images/cover.jpg")
+        file_obj = make_file(type=MediaType.IMAGE, path="images/cover.jpg", hash="")
         cache_key, ext = CoverService._cache_key_and_ext(file_obj)
-        cached_path = tmp_path / "episodes" / CoverService._cache_filename(cache_key, "cover", ext)
+        cached_path = tmp_path / category / CoverService._cache_filename(cache_key, "cover", ext)
         cached_path.parent.mkdir()
         cached_path.write_bytes(b"cached")
         download_from_s3 = AsyncMock()
         monkeypatch.setattr(CoverService, "_download_from_s3", download_from_s3)
 
-        result = await CoverService().get_or_download(file_obj, "episodes", "cover")
+        result = await CoverService().get_or_download(file_obj, category, "cover")
 
         assert result == cached_path
         download_from_s3.assert_not_awaited()
@@ -72,17 +75,39 @@ class TestCoverServiceCache:
         file_obj = make_file(type=MediaType.IMAGE, path="")
         file_obj.public = True
         file_obj.source_url = "https://example.com/cover.jpg"
-        download_from_url = AsyncMock()
+
+        def write_cover(url: str, path: Path, label: str) -> None:
+            path.write_bytes(b"cover")
+
+        download_from_url = AsyncMock(side_effect=write_cover)
         monkeypatch.setattr(CoverService, "_download_from_url", download_from_url)
 
         result = await CoverService().get_or_download(file_obj, "episodes", "cover")
 
         assert result.parent == tmp_path / "episodes"
-        download_from_url.assert_awaited_once_with(
-            file_obj.source_url,
-            result,
-            file_obj.type.value,
-        )
+        assert result.read_bytes() == b"cover"
+        source, temp_path, label = download_from_url.await_args.args
+        assert (source, label) == (file_obj.source_url, file_obj.type.value)
+        assert temp_path != result
+        assert list(result.parent.iterdir()) == [result]
+
+    async def test_get_or_download__failed_download_does_not_cache_partial_file(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        settings = SimpleNamespace(media_cache_dir=tmp_path)
+        monkeypatch.setattr("src.modules.services.cover.get_app_settings", lambda: settings)
+        file_obj = make_file(type=MediaType.IMAGE, path="images/cover.jpg")
+
+        async def fail_after_write(source: str, path: Path, label: str) -> None:
+            path.write_bytes(b"partial")
+            raise NotFoundException("Download failed")
+
+        monkeypatch.setattr(CoverService, "_download_from_s3", staticmethod(fail_after_write))
+
+        with pytest.raises(NotFoundException, match="Download failed"):
+            await CoverService().get_or_download(file_obj, "episodes", "cover")
+
+        assert list((tmp_path / "episodes").iterdir()) == []
 
     async def test_download_from_s3__missing__fail(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path

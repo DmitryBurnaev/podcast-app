@@ -47,7 +47,7 @@ function notificationContent(page) {
     return page.notifications.children.at(-1)?._content;
 }
 
-function editingPage(request, polling = false, enableSSE = false) {
+function editingPage(request, polling = false, enableSSE = false, extraNodes = {}) {
     const listeners = new Map();
     let parsedEpisode = null;
     let parsedCard = null;
@@ -82,7 +82,7 @@ function editingPage(request, polling = false, enableSSE = false) {
     const document = {
         readyState: 'loading', hidden: false, activeElement: null,
         body: {style: {}},
-        getElementById: id => ({'edit-episode-form': form, 'page-feedback': pageFeedback, 'notification-stack': notifications})[id] || null,
+        getElementById: id => extraNodes[id] || ({'edit-episode-form': form, 'page-feedback': pageFeedback, 'notification-stack': notifications})[id] || null,
         querySelector: selector => enableSSE && selector === '[data-episode-card], #episode-rows, #addEpisodeModal' ? new Element() :
             selector === '[data-refresh-region="episode-state"]' ? episodeState :
             selector === '[data-refresh-region="episode-title"]' ? oldTitle :
@@ -601,6 +601,33 @@ test('old fragments cannot overwrite the page after its filter URL changes', asy
     assert.equal(page.replacements, 0);
     await page.poll();
     assert.equal(page.replacements, 1);
+});
+
+test('Play reloads the audio after a failed media request', async () => {
+    const events = new Map();
+    const calls = [];
+    const audio = Object.assign(new Element(), {
+        currentTime: 0,
+        duration: NaN,
+        error: {code: 2},
+        paused: true,
+        addEventListener() {},
+        load() { calls.push('load'); this.error = null; },
+        async play() { assert.equal(this.error, null); calls.push('play'); },
+    });
+    editingPage(async () => { assert.fail('Unexpected API request'); }, false, false, {
+        'episode-audio': audio,
+        'play-button': {addEventListener: (name, handler) => events.set(name, handler)},
+        'progress-slider': {addEventListener() {}, style: {setProperty() {}}},
+        'time-display': new Element(),
+        'play-icon': new Element(),
+        'pause-icon': new Element(),
+    });
+
+    await events.get('click')();
+    await events.get('click')();
+
+    assert.deepEqual(calls, ['load', 'play', 'play']);
 });
 
 test('SSE updates the disabled player slider for each processing stage', () => {

@@ -75,4 +75,4 @@ class MediaByTokenController(BaseViewController):
             raise NotFoundException("Media not found") from exc
 
         logger.info("[media] redirect file_id=%s type=%s", media_file.id, media_file.type)
-        return Redirect(path=url, status_code=307)  # HTTP_307_TEMPORARY_REDIRECT
+        return Redirect(path=url, status_code=307, headers={"Cache-Control": "no-store"})

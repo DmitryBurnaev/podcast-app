@@ -230,12 +230,18 @@ class DownloadEpisodeTask(RQTask):
         logger.info("=== [%s] UPLOADING === ", episode.source_id)
         remote_path = await processing_utils.upload_episode(tmp_audio_path)
         if not remote_path:
-            logger.warning("=== [%s] UPLOADING was broken === ")
+            logger.warning("=== [%s] UPLOADING was broken === ", episode.source_id)
             await self._update_episodes(episode, {"status": Episode.Status.ERROR})
             raise DownloadingInterrupted(code=TaskResultCode.ERROR)
 
+        result_file_size = await self.storage.get_file_size(dst_path=remote_path)
+        if not result_file_size:
+            await self._update_episodes(episode, {"status": Episode.Status.ERROR})
+            raise DownloadingInterrupted(
+                code=TaskResultCode.ERROR, message="Uploaded audio is missing or empty in storage"
+            )
+
         await self._update_files(episode, {"path": remote_path})
-        result_file_size = await self.storage.get_file_size(tmp_audio_path.name)
         logger.info(
             "=== [%s] UPLOADING was done (%i bytes) === ",
             episode.source_id,
@@ -300,13 +306,8 @@ class UploadedEpisodeTask(DownloadEpisodeTask):
             episode.audio.path,
         )
         remote_size = await self.storage.get_file_size(dst_path=episode.audio.path)
-        if episode.status == EpisodeStatus.PUBLISHED and remote_size == episode.audio.size:
-            raise DownloadingInterrupted(
-                code=TaskResultCode.SKIP,
-                message=f"Episode #{episode_id} already published.",
-            )
-
-        if remote_size != episode.audio.size:
+        if not remote_size or remote_size != episode.audio.size:
+            await self.episode_repository.update(episode, status=EpisodeStatus.ERROR)
             raise DownloadingInterrupted(
                 code=TaskResultCode.ERROR,
                 message=(
@@ -314,8 +315,19 @@ class UploadedEpisodeTask(DownloadEpisodeTask):
                 ),
             )
 
+        if episode.status == EpisodeStatus.PUBLISHED:
+            raise DownloadingInterrupted(
+                code=TaskResultCode.SKIP,
+                message=f"Episode #{episode_id} already published.",
+            )
+
         remote_path = await self._copy_file(episode)
-        remote_size = await self.storage.get_file_size(os.path.basename(remote_path))
+        copied_size = await self.storage.get_file_size(dst_path=remote_path)
+        if copied_size != remote_size:
+            await self.episode_repository.update(episode, status=EpisodeStatus.ERROR)
+            raise DownloadingInterrupted(
+                code=TaskResultCode.ERROR, message="Copied audio size does not match the source"
+            )
 
         await self.episode_repository.update(
             episode,
@@ -325,7 +337,7 @@ class UploadedEpisodeTask(DownloadEpisodeTask):
         await self.file_repository.update(
             episode.audio,
             path=remote_path,
-            size=remote_size,
+            size=copied_size,
             available=True,
         )
         await self._update_all_rss(episode.source_id)
@@ -345,7 +357,7 @@ class UploadedEpisodeTask(DownloadEpisodeTask):
             # task_context=self.task_context,
         )
         if not remote_path:
-            logger.warning("=== [%s] REMOTE COPYING was broken === ")
+            logger.warning("=== [%s] REMOTE COPYING was broken === ", episode.source_id)
             await self.episode_repository.update(episode, status=EpisodeStatus.ERROR)
             raise DownloadingInterrupted(code=TaskResultCode.ERROR)
 

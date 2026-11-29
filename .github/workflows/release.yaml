@@ -4,12 +4,17 @@ on:
   push:
     tags:
       - '[0-9]+.[0-9]+.[0-9]+'
+  workflow_dispatch:
+    inputs:
+      issue_id:
+        description: 'Issue number (defaults to the number in feature/27-... or bugfix/27-...)'
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: release
+  group: ${{ github.event_name == 'workflow_dispatch' && format('dev-image-{0}', github.ref) || 'release' }}
   cancel-in-progress: false
 
 jobs:
@@ -23,12 +28,28 @@ jobs:
         id: names
         env:
           REPOSITORY: ${{ github.repository }}
-          VERSION: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          ISSUE_ID: ${{ inputs.issue_id }}
         run: |
-          echo "image=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          version=$REF_NAME
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ -z "$ISSUE_ID" && "$REF_NAME" =~ ^(feature|bugfix)/([1-9][0-9]*)(-|$) ]]; then
+              ISSUE_ID=${BASH_REMATCH[2]}
+            fi
+            if [[ ! "$ISSUE_ID" =~ ^[1-9][0-9]{0,19}$ ]]; then
+              echo '::error::Enter a positive issue number or select a feature/<issue>-... or bugfix/<issue>-... branch.'
+              exit 1
+            fi
+            version="dev-$ISSUE_ID-$COMMIT_SHA"
+          fi
+          image_repository=$(printf '%s' "$REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          printf 'image=ghcr.io/%s\nversion=%s\n' "$image_repository" "$version" >> "$GITHUB_OUTPUT"
 
   checks:
+    needs: prepare
     uses: ./.github/workflows/tests.yaml
 
   build:
@@ -63,7 +84,7 @@ jobs:
           images: ${{ needs.prepare.outputs.image }}
           tags: |
             type=raw,value=${{ needs.prepare.outputs.version }}
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ github.event_name == 'push' }}
       - name: Publish platform image by digest
         id: push
         uses: docker/build-push-action@v7
@@ -107,11 +128,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish version and latest multi-platform manifests
+      - name: Publish multi-platform manifest
         env:
           IMAGE: ${{ needs.prepare.outputs.image }}
           VERSION: ${{ needs.prepare.outputs.version }}
-        run: bash .github/scripts/merge-platforms "$IMAGE" "$VERSION" "$RUNNER_TEMP/digests"
+          LATEST_TAG: ${{ github.event_name == 'push' && 'latest' || '' }}
+        run: bash .github/scripts/merge-platforms "$IMAGE" "$VERSION" "$RUNNER_TEMP/digests" "$LATEST_TAG"
 
   verify:
     needs: [prepare, merge]
@@ -131,8 +153,14 @@ jobs:
         env:
           IMAGE: ${{ needs.prepare.outputs.image }}
           VERSION: ${{ needs.prepare.outputs.version }}
-        run: bash .github/scripts/verify-platforms "$IMAGE:$VERSION" "$IMAGE:latest"
+        run: bash .github/scripts/verify-platforms "$IMAGE:$VERSION"
+      - name: Verify latest manifest
+        if: github.event_name == 'push'
+        env:
+          IMAGE: ${{ needs.prepare.outputs.image }}
+        run: bash .github/scripts/verify-platforms "$IMAGE:latest"
       - name: Package deployment kit
+        if: github.event_name == 'push'
         env:
           IMAGE: ${{ needs.prepare.outputs.image }}
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -143,6 +171,7 @@ jobs:
           printf '## Podcast App %s\n\nImage: `%s:%s` (AMD64 and ARM64).\n\nDownload `podcast-app-deploy.tar.gz` and follow `INSTALL.md` inside.\n' \
             "$VERSION" "$IMAGE" "$VERSION" > release-body.md
       - uses: actions/upload-artifact@v6
+        if: github.event_name == 'push'
         with:
           name: deployment-kit
           path: |
@@ -152,6 +181,7 @@ jobs:
           retention-days: 14
 
   create-release:
+    if: github.event_name == 'push'
     needs: [prepare, verify]
     runs-on: ubuntu-latest
     permissions:
@@ -171,7 +201,7 @@ jobs:
 
   deploy:
     needs: [prepare, verify, create-release]
-    if: vars.DEPLOY_ENABLED == 'true'
+    if: github.event_name == 'push' && vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment: production
     steps:

@@ -112,6 +112,8 @@ defaults. Set the following values in `/opt/podcast-app/.env` before deploying:
 | `API_DOCS_ENABLED` | `false` unless the API documentation should be exposed |
 | `FORWARDED_ALLOW_IPS` | `*` for the trusted host Nginx topology described below |
 | `APP_PORT` | `8003` by default; match the Nginx upstream if changed |
+| `WEB_CPU_LIMIT`, `WEB_MEMORY_LIMIT` | Per-container limits, default `1.0` CPU and `1g` memory |
+| `WORKER_CPU_LIMIT`, `WORKER_MEMORY_LIMIT` | Per-container limits, default `2.0` CPUs and `2g` memory |
 
 Remove the local `DOCKER_IMAGE` entry; the release's `.version` selects it.
 Generate new application/admin secrets with `openssl rand -hex 32` and copy them
@@ -166,6 +168,12 @@ successful startup. Web applies migrations before starting Uvicorn. The worker
 starts after web readiness. A failed migration, dependency check, image pull,
 or readiness timeout makes deployment fail. The default readiness timeout is
 240 seconds, within systemd's 360-second startup limit.
+
+Production Compose starts one web replica and one background replica. The web
+container publishes a fixed loopback port, and the single worker serializes
+jobs that update the same media and RSS files. Podcast and episode covers share
+the `cover-cache` Docker volume, which persists across container replacements.
+S3 and the configured source URLs supply covers again if the cache is cleared.
 
 ### 6. Configure Nginx and HTTPS
 

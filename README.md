@@ -120,6 +120,17 @@ Release image builds use native runners for each architecture.
 - See [automatic deployment](INSTALL.md#automatic-deployment) for server
   configuration and SSH secrets. Ordinary CI checks receive no production secrets.
 
+### Manual dev builds
+
+In GitHub Actions, open **Release**, select **Run workflow**, and choose the
+branch to build. The workflow takes the issue number from a branch such as
+`feature/27-first-install-fixes` or `bugfix/27-audio`. Set `issue_id` explicitly
+to override that number or to build a branch with a different name.
+
+After checks pass, the workflow publishes `dev-<issue-id>-<full-commit-sha>`
+to GHCR with both `linux/amd64` and `linux/arm64`. GitHub Releases, the `latest`
+tag, and production deployment run on version-tag pushes.
+
 ### Trivy scans
 
 `scan.yaml` runs Trivy on PRs targeting `main`, pushes to `main`, and the

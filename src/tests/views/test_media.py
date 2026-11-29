@@ -64,6 +64,7 @@ class TestMediaByTokenController:
 
         assert isinstance(result, Redirect)
         assert result.status_code == HTTP_307_TEMPORARY_REDIRECT
+        assert result.headers["Cache-Control"] == "no-store"
         assert result.url == "https://storage/presigned"
         repository.first_by_access_token.assert_awaited_once_with("a" * TOKEN_LENGTH)
         fetch_presigned_url.assert_awaited_once_with(media_file)
@@ -82,6 +83,7 @@ class TestMediaByTokenController:
 
         assert isinstance(result, Redirect)
         assert result.status_code == HTTP_307_TEMPORARY_REDIRECT
+        assert result.headers["Cache-Control"] == "no-store"
         assert result.url == "https://storage/presigned"
         repository.first_by_access_token.assert_awaited_once_with("a" * TOKEN_LENGTH)
         fetch_presigned_url.assert_awaited_once_with(media_file)
