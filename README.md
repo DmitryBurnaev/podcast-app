@@ -98,21 +98,24 @@ actual loaded image architectures and media tools, starts PostgreSQL/Redis,
 and runs the backend suite without rebuilding images. Tear down that test stack
 with `docker compose --env-file .github/ci.env --profile test down`. Running images
 for a different host architecture requires locally configured QEMU/binfmt support.
-CI uses native runners for each architecture.
+Release image builds use native runners for each architecture.
 
 ## CI/CD
 
-- PRs targeting `main` and pushes to `main` (`tests.yaml`): service/test image
-  builds and backend tests on native `ubuntu-24.04` (AMD64) and
-  `ubuntu-24.04-arm` (ARM64) runners, plus Black/Ruff/mypy, frontend tests,
-  and shell/production configuration validation.
-- Version tags matching `1.2.3`: the same checks on both platforms, then native
-  per-platform service builds published to GHCR by digest. A separate merge job
-  combines both digests into one multi-platform image as the version and `latest`.
-  Both manifests are checked before GitHub Release creation or deployment.
-- Both platform jobs smoke-test migrations, web and worker readiness, and
-  synthetic MP3 encoding/probing. S3 values in `.github/ci.env` are dummy values;
-  this smoke test does not verify a real bucket or external media providers.
+- `tests.yaml` runs on AMD64 for PRs targeting `main`, pushes to `main`,
+  and as a prerequisite for releases. It builds the service and test images,
+  runs Black/Ruff/mypy and the backend and frontend suites, and validates shell
+  syntax and production configuration.
+- The AMD64 job smoke-tests migrations, web and worker readiness, and
+  synthetic MP3 encoding/probing with the test settings in `.github/ci.env`.
+  The S3 values are placeholders for local infrastructure checks.
+- Version tags such as `1.2.3` build AMD64 and ARM64 service images on native
+  runners after the AMD64 checks pass. The release workflow publishes each
+  platform to GHCR by digest, combines both digests into the version and
+  `latest` manifests, and verifies both manifests before creating the GitHub
+  Release or deploying.
+- Docker build records are disabled in CI. The release workflow uploads
+  short-lived image digests and the deployment kit for downstream jobs.
 - Releases include the deployment kit and `release-metadata.json`.
 - See [automatic deployment](INSTALL.md#automatic-deployment) for server
   configuration and SSH secrets. Ordinary CI checks receive no production secrets.
