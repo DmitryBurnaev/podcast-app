@@ -8,5 +8,5 @@ trap 'rm -rf "$staging"' EXIT
 cp etc/docker-compose.yml .env.template etc/nginx.conf etc/podcast-app.service INSTALL.md "$staging/"
 cp -R etc/bin "$staging/bin"
 chmod +x "$staging/bin/"{start,stop,deploy,service}
-printf 'DOCKER_IMAGE=%s\nDOCKER_IMAGE_TAG=%s\n' "$image" "$version" > "$staging/.version"
+printf 'DOCKER_IMAGE=%s\nAPP_VERSION=%s\n' "$image" "$version" > "$staging/.version"
 tar -czf "$output" -C "$staging" .
