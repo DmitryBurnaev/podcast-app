@@ -78,6 +78,7 @@ async def browser_session(
         ),
     )
     with TestClient(make_app(settings=settings), raise_server_exceptions=False) as client:
+        settings.site_url = str(client.base_url).rstrip("/")
         client.cookies.set(settings.auth.session_cookie_name, cookie)
         client.headers.update(
             {"Origin": str(client.base_url).rstrip("/"), "X-Requested-With": "XMLHttpRequest"}
@@ -473,6 +474,40 @@ class TestBrowserEpisodes:
         )
         assert response.status_code == 400
         assert response.json()["error"]["code"] == "INVALID_PARAMETERS"
+
+    @pytest.mark.parametrize("htmx", [False, True])
+    async def test_youtube_rejection_explains_why_the_episode_was_not_added(
+        self,
+        browser_session: BrowserSession,
+        functional_session: AsyncSession,
+        db_podcast: Podcast,
+        mocked_media_source: FakeMediaSource,
+        htmx: bool,
+    ) -> None:
+        mocked_media_source.media_info[SOURCE_URL] = (
+            "Sign in to confirm you're not a bot. Internal provider detail.",
+            None,
+        )
+        client = browser_session.client
+        if htmx:
+            response = client.post(
+                f"/podcasts/{db_podcast.id}/episodes/create/",
+                data={"sourceURL": SOURCE_URL},
+                headers={"HX-Request": "true"},
+            )
+        else:
+            response = client.post(
+                f"/web-api/podcasts/{db_podcast.id}/episodes/", json={"sourceURL": SOURCE_URL}
+            )
+
+        assert response.status_code == 424, response.text
+        assert response.json()["error"]["code"] == "SOURCE_UNAVAILABLE"
+        assert (
+            "YouTube asked the server to verify it is not a bot"
+            in response.json()["error"]["message"]
+        )
+        assert "Internal provider detail" not in response.text
+        assert await functional_session.scalar(select(func.count(Episode.id))) == 0
 
     @pytest.mark.parametrize(
         "suffix,method",

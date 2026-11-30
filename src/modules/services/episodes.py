@@ -7,7 +7,7 @@ from typing import NotRequired, TypedDict
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.modules.common.constants import SourceType
-from src.modules.common.exceptions import SourceFetchError
+from src.modules.common.exceptions import SourceFetchError, SourceMetadataUnavailableError
 from src.modules.db.models import File
 from src.modules.db.models.media import MediaType
 from src.modules.db.models.podcasts import Episode
@@ -182,7 +182,15 @@ class EpisodeCreator:
             )
 
         else:
-            raise SourceFetchError(f"Extracting data for new Episode failed: {extract_error}")
+            if self.source_info.type is SourceType.YOUTUBE and re.search(
+                r"\bconfirm (?:that )?you['’]re not a bot\b", extract_error or "", re.IGNORECASE
+            ):
+                raise SourceMetadataUnavailableError(
+                    message="YouTube asked the server to verify it is not a bot. "
+                    "The episode was not added."
+                )
+
+            raise SourceMetadataUnavailableError()
 
         audio_file, image_file = await self._create_files(same_episode, source_info)
         new_episode_data.update(

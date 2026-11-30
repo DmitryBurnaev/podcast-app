@@ -1,6 +1,6 @@
 (function () {
     'use strict';
-    const {request, RequestError} = window.PodcastHTTP;
+    const {request, RequestError, responseError} = window.PodcastHTTP;
     const operations = new Set();
     const finishingOperations = new Set();
     const rssTasks = new Map();
@@ -1009,8 +1009,18 @@
                 syncButtons();
             } else {
                 setCreationActions('ready');
-                setCreationStatus('Unable to create the episode. Check the URL and try again.');
-                feedback(form, 'Unable to create the episode. Check the URL and try again.', 'error');
+                const xhr = event.detail.xhr;
+                let payload = null;
+                if (xhr?.getResponseHeader('Content-Type')?.includes('json')) {
+                    try {
+                        payload = JSON.parse(xhr.responseText);
+                    } catch {
+                        // A malformed error response uses the default message for the status.
+                    }
+                }
+                const error = responseError(payload, xhr?.status);
+                setCreationStatus(error.message);
+                feedback(form, error.message, 'error', error);
             }
         });
         if (window.EventSource && (detailEpisodeId() || document.querySelector('[data-episode-card], #episode-rows, #addEpisodeModal'))) connectProgressStream(detailEpisodeId());

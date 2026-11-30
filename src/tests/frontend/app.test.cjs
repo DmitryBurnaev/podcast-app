@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
-const {RequestError} = require('../../static/js/http.js');
+const {RequestError, responseError} = require('../../static/js/http.js');
 
 const script = fs.readFileSync(path.join(__dirname, '../../static/js/app.js'), 'utf8');
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -92,7 +92,7 @@ function editingPage(request, polling = false, enableSSE = false, extraNodes = {
         createElement: () => new Element(),
     };
     const context = {
-        window: {PodcastHTTP: {request, RequestError}, location: {href: 'http://localhost/episodes/42/'}, addEventListener() {},
+        window: {PodcastHTTP: {request, RequestError, responseError}, location: {href: 'http://localhost/episodes/42/'}, addEventListener() {},
             EventSource: enableSSE ? FakeEventSource : undefined, htmx: enableSSE ? {swap() {}, process() {}} : undefined},
         EventSource: FakeEventSource,
         document, URL, navigator: {},
@@ -284,9 +284,22 @@ test('episode creation keeps the panel open and shows metadata and cover status'
     assert.equal(nodes['episode-creation-status'].textContent, 'Episode information loaded. Cover preview is unavailable.');
     page.dispatch('htmx:beforeRequest', {elt: form});
     assert.equal(nodes['episode-creation-link'].hidden, true);
-    page.dispatch('htmx:afterRequest', {elt: form, successful: false});
+    page.dispatch('htmx:afterRequest', {elt: form, successful: false, xhr: {
+        status: 502,
+        getResponseHeader: () => 'text/html',
+        responseText: '<h1>Bad Gateway</h1>',
+    }});
     assert.equal(nodes.addEpisodeModal.dataset.busy, 'false');
-    assert.equal(nodes['episode-creation-status'].textContent, 'Unable to create the episode. Check the URL and try again.');
+    assert.equal(nodes['episode-creation-status'].textContent, 'The server could not complete the request. Please try again.');
+    assert.equal(nodes['episode-creation-submit'].hidden, false);
+    const message = 'YouTube asked the server to verify it is not a bot. The episode was not added.';
+    page.dispatch('htmx:beforeRequest', {elt: form});
+    page.dispatch('htmx:afterRequest', {elt: form, successful: false, xhr: {
+        status: 424,
+        getResponseHeader: () => 'application/json',
+        responseText: JSON.stringify({error: {code: 'SOURCE_UNAVAILABLE', message}}),
+    }});
+    assert.equal(nodes['episode-creation-status'].textContent, message);
     assert.equal(nodes['episode-creation-submit'].hidden, false);
     page.dispatch('htmx:beforeRequest', {elt: form});
     let aborted = false;

@@ -188,6 +188,10 @@ class SourceFetchError(BaseApplicationError):
     message = "We couldn't extract info about requested episode."
 
 
+class SourceMetadataUnavailableError(SourceFetchError):
+    message = "Could not read episode information from the source. Check that the link opens."
+
+
 class DownloadingInterrupted(Exception):
     def __init__(self, code: "TaskResultCode", message: str = ""):
         self.code = code
@@ -245,6 +249,11 @@ class InvalidParametersAPIError(APIError):
     code = ErrorCode.INVALID_PARAMETERS
     message = "Requested data is not valid."
     status_code = 400
+
+
+class SourceUnavailableAPIError(APIError):
+    code = ErrorCode.SOURCE_UNAVAILABLE
+    status_code = HTTPStatus.FAILED_DEPENDENCY
 
 
 class NotFoundAPIError(APIError):
