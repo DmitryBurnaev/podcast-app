@@ -4,14 +4,14 @@
 <head>
     {% block head %}
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#1e293b" media="(max-width: 767px)">
     <title>Podcast App: {{ title }}</title>
     <link rel="apple-touch-icon" sizes="76x76" href="/static/img/apple-touch-icon.png">
     <link rel="icon" type="image/png" href="/static/img/favicon.ico">
     <script src="/static/js/tailwind.3.4.17.js"></script>
     <script src="/static/js/htmx.2.0.8.min.js" defer></script>
-    <link rel="stylesheet" href="/static/css/podcast-app.css?v=24">
+    <link rel="stylesheet" href="/static/css/podcast-app.css?v=25">
     <script src="/static/js/http.js?v=2" defer></script>
     <script src="/static/js/app.js?v=20" defer></script>
     {% endblock %}
@@ -50,7 +50,7 @@
 
 <body class="app-page bg-slate-900 min-h-screen">
     {% block body %}
-    <div class="app-shell flex h-screen overflow-hidden">
+    <div class="app-shell flex overflow-hidden">
         <!-- Left Sidebar -->
         <aside class="app-sidebar w-64 bg-slate-800 flex flex-col h-full border-r border-slate-700">
             <!-- Logo -->
