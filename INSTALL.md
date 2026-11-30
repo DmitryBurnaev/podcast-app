@@ -107,7 +107,7 @@ defaults. Set the following values in `/opt/podcast-app/.env` before deploying:
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | Initial admin credentials with a unique password |
 | `S3_STORAGE_URL`, `S3_REGION_NAME`, `S3_BUCKET_NAME` | Real endpoint, region, and existing bucket |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Credentials for the configured bucket |
-| `SITE_URL`, `SERVICE_URL` | Your public HTTPS origin, for example `https://podcast.example.com` |
+| `SITE_URL`, `SERVICE_URL` | Your public HTTPS origin, for example `https://podcast.example.com`. Browser writes validate their origin against `SITE_URL`. |
 | `AUTH_COOKIE_SECURE` | `true` for production HTTPS |
 | `API_DOCS_ENABLED` | `false` unless the API documentation should be exposed |
 | `FORWARDED_ALLOW_IPS` | `*` for the trusted host Nginx topology described below |

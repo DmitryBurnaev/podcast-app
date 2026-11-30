@@ -8,6 +8,8 @@ from src.modules.common.exceptions import (
     APIError,
     InvalidParametersAPIError,
     NotFoundAPIError,
+    SourceMetadataUnavailableError,
+    SourceUnavailableAPIError,
     StateConflictAPIError,
 )
 from src.modules.common.types import OwnerScope
@@ -142,6 +144,9 @@ class PodcastEpisodeOperations(EpisodeOperationHelpers):
             creator = EpisodeCreator(db_session=uow.session, user_id=current_user.id)
             try:
                 episode = await creator.create(podcast_id=podcast_id, source_url=source_url)
+            except SourceMetadataUnavailableError as exc:
+                raise SourceUnavailableAPIError(message=exc.message) from exc
+
             except ValueError as exc:
                 raise InvalidParametersAPIError(details=str(exc)) from exc
 

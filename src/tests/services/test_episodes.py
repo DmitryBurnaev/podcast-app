@@ -198,9 +198,21 @@ class TestEpisodeCreatorData:
         assert result["audio"] is copied_audio
         assert result["image"] is copied_image
 
+    @pytest.mark.parametrize(
+        ("provider_error", "message"),
+        [
+            ("internal provider detail", "Could not read episode information from the source."),
+            (
+                "Sign in to confirm you’re not a bot",
+                "YouTube asked the server to verify it is not a bot.",
+            ),
+        ],
+    )
     async def test_get_episode_data__no_source_and_no_same_episode__fail(
         self,
         monkeypatch: pytest.MonkeyPatch,
+        provider_error: str,
+        message: str,
     ) -> None:
         creator = EpisodeCreator.__new__(EpisodeCreator)
         creator.db_session = MockSession()
@@ -213,11 +225,14 @@ class TestEpisodeCreatorData:
         )
         monkeypatch.setattr(
             "src.modules.services.episodes.common_utils.get_source_media_info",
-            AsyncMock(return_value=("missing", None)),
+            AsyncMock(return_value=(provider_error, None)),
         )
 
-        with pytest.raises(SourceFetchError):
+        with pytest.raises(SourceFetchError) as error:
             await creator._get_episode_data(same_episode=None)
+
+        assert error.value.message.startswith(message)
+        assert provider_error not in str(error.value)
 
 
 class TestEpisodeCreatorFiles:
