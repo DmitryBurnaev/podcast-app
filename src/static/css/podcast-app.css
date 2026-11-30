@@ -106,12 +106,16 @@ button:disabled { cursor: wait; opacity: .55; }
 .ui-progress [data-progress-label] { min-width: 0; overflow-wrap: anywhere; }
 .ui-progress-track { flex: 1 1 6rem; min-width: 4rem; height: .25rem; border-radius: .25rem; background: #334155; overflow: hidden; }
 .ui-progress-bar { height: 100%; background: #60a5fa; transition: width .3s ease; }
-.app-shell { height: 100dvh; }
+.app-shell {
+    height: 100dvh;
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
 .app-column, .app-breadcrumbs { min-width: 0; }
 .breadcrumb-section { display: inline-flex; align-items: center; gap: .5rem; }
 .breadcrumb-icon { display: none; }
 .mobile-swipe-delete, .mobile-episode-meta { display: none; }
 .podcast-list-mobile-add { display: none; }
+.mobile-add-podcast, .page-navigation-feedback { display: none; }
 .mobile-navigation { display: none; }
 .detail-edit-overlay { display: flex; }
 .detail-edit-content { display: contents; }
@@ -122,6 +126,7 @@ button:disabled { cursor: wait; opacity: .55; }
 .episode-main-content, .podcast-main-content { display: contents; }
 
 @media (max-width: 767px) {
+    body.app-page { background-color: #1e293b; }
     .app-shell .detail-edit-overlay { display: none; }
     .app-shell .detail-edit-overlay.is-open {
         display: flex; position: fixed; inset: 0; z-index: 50; height: 100%;
@@ -129,7 +134,13 @@ button:disabled { cursor: wait; opacity: .55; }
     }
     .detail-edit-overlay > div {
         width: min(100%, 28rem); height: 100%; overflow: hidden;
+        padding-block: calc(1.5rem + env(safe-area-inset-top)) 1.5rem;
+        padding-inline: calc(1.5rem + env(safe-area-inset-left)) calc(1.5rem + env(safe-area-inset-right));
         border-radius: 0; animation: ui-drawer-enter .25s ease-out;
+    }
+    .ui-drawer {
+        padding-top: env(safe-area-inset-top);
+        padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
     }
     .detail-edit-overlay.is-closing > div { animation: ui-drawer-exit .125s ease-in forwards; }
     .detail-edit-heading { display: flex; justify-content: space-between; align-items: flex-start; }
@@ -174,7 +185,12 @@ button:disabled { cursor: wait; opacity: .55; }
     }
     .podcast-summary-card .mobile-detail-actions .mobile-add-episode:hover { background: #15803d; }
     .app-shell .app-sidebar { display: none; }
-    .app-shell .app-header { min-height: 3.5rem; padding: .375rem 1rem; }
+    .app-shell .app-header {
+        flex: none;
+        min-height: calc(3.5rem + env(safe-area-inset-top));
+        padding: calc(.375rem + env(safe-area-inset-top)) 1rem .375rem;
+        background: #1e293b;
+    }
     .app-shell .app-header-actions { flex: none; gap: .25rem; margin-left: .5rem; }
     .app-header-actions [data-refresh-region="app-statistics"],
     .app-header-divider, .app-user-name { display: none; }
@@ -195,7 +211,7 @@ button:disabled { cursor: wait; opacity: .55; }
     .mobile-navigation {
         display: flex; flex: none; justify-content: space-around;
         background: #1e293b; border-top: 1px solid #334155;
-        padding: .25rem .25rem max(.25rem, env(safe-area-inset-bottom));
+        padding: .25rem .25rem calc(.25rem + env(safe-area-inset-bottom));
     }
     .mobile-navigation a {
         display: flex; flex: 1 1 0; min-width: 0; min-height: 3rem;
@@ -206,6 +222,21 @@ button:disabled { cursor: wait; opacity: .55; }
     .mobile-navigation a[aria-current="page"] { background: #334155; color: #fff; }
     .mobile-navigation a:focus-visible { outline: 2px solid #94a3b8; outline-offset: -2px; }
     .mobile-navigation a span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .page-navigation-feedback {
+        position: fixed; inset: 0; z-index: 100;
+        display: grid; place-items: center; pointer-events: none;
+        color: #f8fafc; background: rgb(15 23 42 / .45);
+        -webkit-backdrop-filter: blur(3px);
+        backdrop-filter: blur(3px);
+        animation: page-navigation-enter .15s ease-out;
+    }
+    .page-navigation-feedback .ui-spinner { width: 1.75rem; height: 1.75rem; }
+    .app-shell .add-podcast-card { display: none; }
+    .mobile-add-podcast {
+        display: flex; align-items: center; gap: .5rem;
+        min-height: 2.75rem; margin: 0 0 .75rem auto; padding: .5rem .875rem;
+        border-radius: .5rem; color: #fff; background: #334155; font-size: .875rem;
+    }
     .app-shell .episode-card-content, .app-shell .podcast-card-content, .app-shell .overview-podcast-content { flex-direction: column; gap: .75rem; }
     .app-shell .episode-card-controls { align-items: flex-start; width: 100%; gap: .5rem; }
     .episode-card-controls > .flex { flex-wrap: wrap; }
@@ -276,8 +307,12 @@ button:disabled { cursor: wait; opacity: .55; }
     .app-shell [data-swipe-episode] .episode-card-controls { flex: 0 0 3.25rem; width: 3.25rem; }
     [data-swipe-episode] .episode-card-controls [data-action="download-episode"] { display: flex; align-items: center; justify-content: center; }
     [data-swipe-episode] .episode-card-controls:not(:has([data-action="download-episode"]:not([hidden]))) { display: none; }
-    .ui-notification-stack { bottom: calc(4rem + env(safe-area-inset-bottom)); right: 1rem; }
-    .ui-drawer-actions { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+    .ui-notification-stack {
+        bottom: max(calc(4rem + env(safe-area-inset-bottom)), calc(var(--modal-footer-height, 0px) + .75rem));
+        right: calc(1rem + env(safe-area-inset-right));
+        width: min(24rem, calc(100vw - 2rem - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    }
+    .ui-drawer .ui-drawer-actions { padding-bottom: calc(1.5rem + env(safe-area-inset-bottom)); }
 }
 
 @media (max-width: 360px) {
@@ -289,10 +324,11 @@ button:disabled { cursor: wait; opacity: .55; }
 }
 @keyframes ui-spin { to { transform: rotate(360deg); } }
 @keyframes ui-notification-enter { from { opacity: 0; transform: translateY(1rem); } }
+@keyframes page-navigation-enter { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
     .ui-spinner, .ui-notification, .ui-drawer,
     .ui-drawer-overlay.is-closing .ui-drawer, .detail-edit-overlay > div,
-    .detail-edit-overlay.is-closing > div { animation: none; }
+    .detail-edit-overlay.is-closing > div, .page-navigation-feedback { animation: none; }
     .ui-progress-bar { transition: none; }
     .episode-card-swipe-content { transition: none; }
 }

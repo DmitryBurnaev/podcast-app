@@ -62,6 +62,7 @@ function editingPage(request, polling = false, enableSSE = false, extraNodes = {
     const feedback = new Element({feedback: ''});
     const pageFeedback = new Element({feedback: ''});
     const notifications = new Element();
+    notifications.style = {setProperty() {}, removeProperty() {}};
     const submit = new Element();
     const remove = new Element({action: 'delete-episode', id: '42'});
     const fields = ['title', 'author', 'description'].map(name => Object.assign(new Element(), {name, value: name === 'title' ? 'Unsaved "title"' : ''}));
@@ -412,15 +413,18 @@ test('creation panel reconnects to SSE and ignores the previous connection', asy
     assert.equal(page.timers, 0);
 });
 
-for (const [action, modalId] of [['add-podcast', 'addPodcastModal'], ['add-episode', 'addEpisodeModal']]) {
-    test(`${action} focuses the autofocus field before the close button`, async () => {
+for (const [action, modalId, autofocus] of [
+    ['add-podcast', 'addPodcastModal', false],
+    ['add-episode', 'addEpisodeModal', true],
+    ['open-detail-edit', 'detailEditModal', false],
+]) {
+    test(`${action} only focuses an input when it has autofocus`, async () => {
         const page = editingPage(() => assert.fail('Opening a panel must not send a request'));
-        const modal = new Element();
+        const modal = new Element(action === 'open-detail-edit' ? {responsiveEdit: ''} : {});
         const field = new Element();
-        const close = new Element();
+        modal.focus = () => { page.document.activeElement = modal; };
         field.focus = () => { page.document.activeElement = field; };
-        close.focus = () => { page.document.activeElement = close; };
-        modal.querySelector = selector => selector === '[autofocus]' ? field : close;
+        modal.querySelector = selector => selector === '[autofocus]' && autofocus ? field : null;
         const nodes = {
             [modalId]: modal,
             'add-episode-form': new Element(),
@@ -433,9 +437,34 @@ for (const [action, modalId] of [['add-podcast', 'addPodcastModal'], ['add-episo
         page.click(button);
         await tick();
         assert.equal(modal.hidden, false);
-        assert.equal(page.document.activeElement, field);
+        assert.equal(page.document.activeElement, autofocus ? field : modal);
     });
 }
+
+test('mobile page navigation shows feedback for internal page changes only', async () => {
+    const indicator = Object.assign(new Element(), {hidden: true});
+    const page = editingPage(() => assert.fail('Links keep their native navigation'), false, false, {
+        'page-navigation-feedback': indicator,
+    });
+    page.window.matchMedia = query => ({matches: query === '(max-width: 767px)'});
+    const clickLink = (href, options = {}) => {
+        const link = {href, target: '', hasAttribute: () => false};
+        page.emit('click', {
+            target: {closest: selector => selector === 'a[href]' ? link : null},
+            ...options,
+        });
+    };
+
+    clickLink('http://localhost/episodes/42/#chapter');
+    clickLink('https://example.test/');
+    clickLink('http://localhost/podcasts/', {metaKey: true});
+    assert.equal(indicator.hidden, true);
+    clickLink('http://localhost/podcasts/');
+    assert.equal(indicator.hidden, false);
+
+    await page.poll();
+    assert.equal(indicator.hidden, true);
+});
 
 function rssPage() {
     const page = editingPage(() => assert.fail('Copying must not send a request'));
