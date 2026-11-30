@@ -197,7 +197,7 @@ class TestPodcastEpisodeCreateAPI:
             json={"sourceURL": "https://www.youtube.com/watch?v=abcDEF12345"},
         )
 
-        assert response.status_code == 500, response.text
+        assert_error_response(response, status_code=424, code="SOURCE_UNAVAILABLE")
         assert source.extractions == [("https://www.youtube.com/watch?v=abcDEF12345", False)]
         assert queue.enqueued == []
         functional_session.expire_all()
