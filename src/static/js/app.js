@@ -14,6 +14,8 @@
     let suspendedModal = null;
     let pendingClose = null;
     let confirmation = null;
+    let notificationFooterObserver = null;
+    let navigationTimeout = null;
     let refreshChain = Promise.resolve();
     let pollTimer = null;
     let pollRunning = false;
@@ -358,6 +360,28 @@
         });
     }
 
+    function positionNotifications(modal) {
+        notificationFooterObserver?.disconnect();
+        notificationFooterObserver = null;
+        const stack = byId('notification-stack');
+        if (!stack) return;
+        const footer = modal?.querySelector('.ui-drawer-actions, .detail-edit-actions');
+        if (!footer) {
+            stack.style.removeProperty('--modal-footer-height');
+            return;
+        }
+        const update = () => {
+            const offset = modal.getBoundingClientRect().bottom - footer.getBoundingClientRect().top;
+            stack.style.setProperty('--modal-footer-height', `${Math.max(0, offset)}px`);
+        };
+        update();
+        if (window.ResizeObserver) {
+            notificationFooterObserver = new window.ResizeObserver(update);
+            notificationFooterObserver.observe(footer);
+            notificationFooterObserver.observe(modal);
+        }
+    }
+
     function openModal(id, opener = document.activeElement) {
         if (pendingClose) closeModal(true, true);
         const modal = byId(id);
@@ -378,10 +402,9 @@
             modal.setAttribute('aria-modal', 'true');
         }
         document.body.style.overflow = 'hidden';
-        const focus = modal.querySelector('[autofocus]') ||
-            (modal.dataset.responsiveEdit !== undefined && modal.querySelector('input:not([readonly]), textarea')) ||
-            modal.querySelector('input, textarea, button');
-        focus?.focus();
+        positionNotifications(modal);
+        const focus = modal.querySelector('[autofocus]') || modal;
+        focus.focus({preventScroll: true});
     }
 
     function closeModal(force = false, immediate = false) {
@@ -427,6 +450,7 @@
             suspendedModal = null;
             document.body.style.overflow = 'hidden';
         }
+        positionNotifications(activeModal);
         const target = opener?.element?.isConnected ? opener.element :
             [...actionButtons()].find(button => button.dataset.action === opener?.action && button.dataset.id === opener?.id);
         target?.focus({preventScroll: true});
@@ -696,6 +720,31 @@
         }
     }
 
+    function stopNavigationFeedback() {
+        clearTimeout(navigationTimeout);
+        navigationTimeout = null;
+        const feedback = byId('page-navigation-feedback');
+        if (feedback) feedback.hidden = true;
+    }
+
+    function startNavigationFeedback() {
+        if (!window.matchMedia?.('(max-width: 767px)').matches) return;
+        const feedback = byId('page-navigation-feedback');
+        if (!feedback || !feedback.hidden) return;
+        feedback.hidden = false;
+        navigationTimeout = setTimeout(stopNavigationFeedback, 10000);
+    }
+
+    function showLinkNavigationFeedback(event) {
+        if (event.defaultPrevented || event.button || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const link = event.target.closest('a[href]');
+        if (!link || link.hasAttribute('download') || (link.target && link.target.toLowerCase() !== '_self')) return;
+        const current = new URL(window.location.href);
+        const next = new URL(link.href, current);
+        if (next.origin !== current.origin || (next.pathname === current.pathname && next.search === current.search)) return;
+        startNavigationFeedback();
+    }
+
     async function handleAction(button) {
         const id = Number(button.dataset.id);
         const scope = button.closest('[data-episode-card]') || episodeForm() || podcastForm() || byId('page-feedback');
@@ -707,6 +756,7 @@
                 dismissNotification(button.closest('[data-notification]'));
                 break;
             case 'edit-episode':
+                startNavigationFeedback();
                 window.location.assign(`/episodes/${id}/`);
                 break;
             case 'add-podcast':
@@ -775,6 +825,7 @@
                         closeModal(true);
                         const detailForm = kind === 'podcast' ? podcastForm() : episodeForm();
                         if (Number(detailForm?.dataset.id) === confirmedId) {
+                            startNavigationFeedback();
                             window.location.assign(kind === 'podcast' ? '/podcasts/' : `/podcasts/${detailForm.dataset.podcastId}/`);
                         } else await refreshAfterSuccess();
                     });
@@ -1094,6 +1145,8 @@
                 if (!button.disabled && button.getAttribute('aria-disabled') !== 'true') {
                     handleAction(button).catch(showError);
                 }
+            } else {
+                showLinkNavigationFeedback(event);
             }
             if (!event.target.closest('#user-dropdown')) byId('user-dropdown-menu')?.classList.add('hidden');
         });
@@ -1121,7 +1174,10 @@
                         event.preventDefault();
                         return;
                     }
-                    if (event.shiftKey && document.activeElement === first) {
+                    if (document.activeElement === activeModal) {
+                        event.preventDefault();
+                        (event.shiftKey ? last : first).focus();
+                    } else if (event.shiftKey && document.activeElement === first) {
                         event.preventDefault();
                         last.focus();
                     } else if (!event.shiftKey && document.activeElement === last) {
@@ -1141,6 +1197,7 @@
                 event.preventDefault();
                 const url = new URL(window.location.href);
                 if (!url.pathname.startsWith('/episodes/')) {
+                    startNavigationFeedback();
                     window.location.assign('/episodes/?search=' + encodeURIComponent(event.target.value));
                 } else {
                     if (event.target.value.trim()) url.searchParams.set('search', event.target.value.trim()); else url.searchParams.delete('search');
@@ -1152,6 +1209,9 @@
             if (document.hidden) clearTimeout(pollTimer); else wakePoll();
         });
         window.addEventListener('popstate', () => refreshAfterSuccess());
+        window.addEventListener('pageshow', event => {
+            if (event.persisted) stopNavigationFeedback();
+        });
         initPlayer();
         syncFilterForm();
         syncButtons();
