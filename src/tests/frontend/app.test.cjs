@@ -243,6 +243,25 @@ test('closing a drawer waits for its exit animation', () => {
     assert.equal(drawer.hidden, true);
 });
 
+test('covers keep their placeholder until a pending or cached image is available', () => {
+    const page = editingPage(() => assert.fail('No request expected'));
+    const pending = {hidden: true, complete: false, naturalWidth: 0};
+    const cached = {hidden: true, complete: true, naturalWidth: 128};
+    const failed = {hidden: true, complete: true, naturalWidth: 0};
+    const querySelectorAll = page.document.querySelectorAll;
+    page.document.querySelectorAll = selector => selector === '[data-page-cover][hidden]'
+        ? [pending, cached, failed] : querySelectorAll(selector);
+
+    page.dispatch('htmx:afterSwap');
+    assert.equal(pending.hidden, true);
+    assert.equal(cached.hidden, false);
+    assert.equal(failed.hidden, true);
+
+    pending.hasAttribute = name => name === 'data-page-cover';
+    page.emit('load', {target: pending});
+    assert.equal(pending.hidden, false);
+});
+
 test('episode creation keeps the panel open and shows metadata and cover status', () => {
     const page = editingPage(() => assert.fail('HTMX sends the request'));
     const ids = ['addEpisodeModal', 'episode-creation-progress', 'episode-creation-status',
@@ -278,9 +297,12 @@ test('episode creation keeps the panel open and shows metadata and cover status'
     assert.equal(nodes['episode-creation-download'].hidden, false);
     assert.equal(nodes['episode-creation-start-download'].hidden, true);
     assert.equal(nodes['episode-creation-cover'].src, '/episodes/42/cover/');
+    assert.equal(nodes['episode-creation-cover'].hidden, true);
     nodes['episode-creation-cover'].onload();
+    assert.equal(nodes['episode-creation-cover'].hidden, false);
     assert.equal(nodes['episode-creation-status'].textContent, 'Episode information and cover preview loaded.');
     nodes['episode-creation-cover'].onerror();
+    assert.equal(nodes['episode-creation-cover'].hidden, true);
     assert.equal(nodes['episode-creation-status'].textContent, 'Episode information loaded. Cover preview is unavailable.');
     page.dispatch('htmx:beforeRequest', {elt: form});
     assert.equal(nodes['episode-creation-link'].hidden, true);

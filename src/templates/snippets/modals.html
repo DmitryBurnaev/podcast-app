@@ -1,4 +1,5 @@
 {% from "snippets/icons.html" import icon_close, icon_plus %}
+{% from "snippets/covers.html" import cover_image %}
 
 {% macro modal_add_podcast() %}
 <div id="addPodcastModal" data-modal data-drawer hidden role="dialog" aria-modal="true" aria-labelledby="add-podcast-title" tabindex="-1" class="ui-drawer-overlay fixed inset-0 bg-black/50 z-50 hidden">
@@ -95,7 +96,7 @@
                 <p class="flex items-center gap-2 text-sm text-slate-300" role="status"><span id="episode-creation-spinner" class="ui-spinner" aria-hidden="true"></span><span id="episode-creation-status"></span></p>
             </section>
             <section id="episode-creation-details" class="border-t border-slate-700 pt-4" hidden>
-                <img id="episode-creation-cover" class="w-24 h-24 rounded-lg object-cover mb-3" alt="">
+                {{ cover_image(classes='w-24 h-24 rounded-lg mb-3', id='episode-creation-cover') }}
                 <h4 id="episode-creation-title" class="font-semibold text-white break-words"></h4>
                 <p id="episode-creation-meta" class="mt-1 text-sm text-slate-400"></p>
                 <p id="episode-creation-description" class="mt-3 text-sm text-slate-300 whitespace-pre-wrap break-words"></p>

@@ -1,0 +1,8 @@
+{% from "snippets/icons.html" import icon_headphones %}
+
+{% macro cover_image(src='', classes='', id='') -%}
+<span class="cover-frame {{ classes }}" aria-hidden="true">
+    {{ icon_headphones() }}
+    <img alt=""{% if id %} id="{{ id }}"{% endif %}{% if src %} src="{{ src }}" data-page-cover{% endif %} hidden>
+</span>
+{%- endmacro %}

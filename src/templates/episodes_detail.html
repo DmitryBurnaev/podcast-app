@@ -1,4 +1,5 @@
 {% extends page_shell|default("base.html") %}
+{% from "snippets/covers.html" import cover_image %}
 
 {% block breadcrumbs %}<div data-refresh-region="breadcrumbs">
     <!-- Breadcrumbs -->
@@ -16,6 +17,7 @@
 </div>{% endblock %}
 
 {% block content %}
+    {% set cover_url = '/episodes/' ~ episode.id ~ '/cover/' %}
     <!-- Two Column Layout: Left - Episode Info (1/4), Right - Edit Form (3/4) -->
     <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
         <!-- Left Column: Episode Overview Card (1/4 width) -->
@@ -23,8 +25,7 @@
             <!-- Background Image with Blur -->
             <div class="detail-summary-background absolute inset-0 overflow-hidden">
                 {% if episode.image_id %}
-                    <img src="/episodes/{{ episode.id }}/cover/" alt="{{ episode.title }}"
-                         class="w-full h-full object-cover blur-3xl opacity-20">
+                    {{ cover_image(cover_url, 'w-full h-full blur-3xl opacity-20') }}
                 {% else %}
                     <div class="w-full h-full bg-gradient-to-br from-purple-500 to-blue-500 opacity-20"></div>
                 {% endif %}
@@ -35,11 +36,7 @@
                 <div class="episode-main-content">
                 <!-- Episode Image -->
                 <div class="mb-4 flex justify-center">
-                    <img src="/episodes/{{ episode.id }}/cover/"
-                         alt="{{ episode.title }}"
-                         class="w-32 h-32 rounded-lg object-cover border-4 border-slate-700 shadow-lg"
-                         onerror="this.src='/static/img/episode-default.jpg'"
-                    >
+                    {{ cover_image(cover_url, 'w-32 h-32 rounded-lg border-4 border-slate-700 shadow-lg') }}
                 </div>
 
                 <!-- Episode Title -->
