@@ -28,10 +28,6 @@
 {% block content %}
 
 {% block refresh_podcasts %}<div data-refresh-region="podcasts">
-    <button type="button" data-action="add-podcast" class="mobile-add-podcast">
-        {{ icon_plus("w-4 h-4") }}
-        Add Podcast
-    </button>
     <!-- Podcasts List -->
     <div class="space-y-4">
         {% for podcast in podcasts %}
@@ -102,7 +98,7 @@
             </a>
         {% endfor %}
         <!-- Add New Podcast Card -->
-        <button type="button" data-action="add-podcast" class="add-podcast-card block w-full text-left bg-slate-800 rounded-lg border border-slate-700 hover:border-slate-600 transition overflow-hidden cursor-pointer">
+        <button type="button" data-action="add-podcast" class="block w-full text-left bg-slate-800 rounded-lg border border-slate-700 hover:border-slate-600 transition overflow-hidden cursor-pointer">
             <span class="p-3 flex items-start gap-4">
                 <span class="flex-shrink-0">
                     <span class="icon-18 rounded-lg bg-slate-700 flex items-center justify-center" aria-hidden="true">
