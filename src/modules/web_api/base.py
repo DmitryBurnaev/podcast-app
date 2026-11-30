@@ -44,16 +44,25 @@ def guard_browser_mutation(connection: ASGIConnection, _: BaseRouteHandler) -> N
     if connection.headers.get("X-Requested-With") != "XMLHttpRequest":
         raise ForbiddenAPIError(details="An AJAX request is required.")
 
-    settings = cast("PodcastApp", connection.app).settings
-    # TLS can terminate before the request reaches the app. Use the configured public URL.
-    expected_url = (
-        settings.site_url if "site_url" in settings.model_fields_set else str(connection.base_url)
-    )
-    if not _matches_origin(connection.headers.get("Origin", ""), expected_url):
-        raise ForbiddenAPIError(
-            message="The app could not verify the address of this page.",
-            details="Open the app at its usual address, reload the page, and try again.",
+    # The browser compares origins using the public address, independently of the proxy.
+    fetch_site = connection.headers.get("Sec-Fetch-Site")
+    if fetch_site == "same-origin":
+        return
+
+    if fetch_site is None:
+        settings = cast("PodcastApp", connection.app).settings
+        expected_url = (
+            settings.site_url
+            if "site_url" in settings.model_fields_set
+            else str(connection.base_url)
         )
+        if _matches_origin(connection.headers.get("Origin", ""), expected_url):
+            return
+
+    raise ForbiddenAPIError(
+        message="The app could not verify the address of this page.",
+        details="Open the app at its usual address, reload the page, and try again.",
+    )
 
 
 class WebJSONController(Controller):

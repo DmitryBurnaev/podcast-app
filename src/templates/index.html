@@ -1,4 +1,5 @@
 {% extends page_shell|default("base.html") %}
+{% from "snippets/covers.html" import cover_image %}
 {% block search %}
     <div id="search-block" class="flex-1 max-w mb-4 hidden">
         <div class="relative">
@@ -25,11 +26,7 @@
                 <div class="p-3 flex items-start gap-4">
                     <!-- Podcast Image/Avatar -->
                     <div class="flex-shrink-0">
-                        <img class="icon-18 rounded-lg object-cover"
-                             src="/podcasts/{{ podcast.id }}/cover/"
-                             onerror="this.src='/static/img/podcast-default.jpg'"
-                             alt="{{ podcast.name }}"
-                        >
+                        {{ cover_image('/podcasts/' ~ podcast.id ~ '/cover/', 'icon-18 rounded-lg') }}
                     </div>
 
                     <!-- Podcast Info -->
@@ -87,11 +84,7 @@
                    class="block p-4 hover:bg-slate-700/50 transition cursor-pointer">
                     <div class="flex items-start gap-3">
                         <div class="flex-shrink-0">
-                            <img class="icon-10 rounded-lg object-cover"
-                                 src="/episodes/{{ episode.id }}/cover/"
-                                 alt="{{ episode.title }}"
-                                 onerror="this.src='/static/img/episode-default.jpg'"
-                            >
+                            {{ cover_image('/episodes/' ~ episode.id ~ '/cover/', 'icon-10 rounded-lg') }}
                         </div>
 
 {#                        <div#}

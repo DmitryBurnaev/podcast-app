@@ -213,17 +213,17 @@
         connectProgressStream(id);
         setCreationStatus('Episode created. Loading cover preview…', true);
         const cover = byId('episode-creation-cover');
-        cover.alt = `Cover for ${episode.title || 'episode'}`;
+        cover.hidden = true;
         cover.onload = () => {
-            if (progress.dataset.episodeId === String(id)) setCreationStatus('Episode information and cover preview loaded.');
+            if (progress.dataset.episodeId === String(id)) {
+                cover.hidden = false;
+                setCreationStatus('Episode information and cover preview loaded.');
+            }
         };
         cover.onerror = () => {
             if (progress.dataset.episodeId === String(id)) {
+                cover.hidden = true;
                 setCreationStatus('Episode information loaded. Cover preview is unavailable.');
-                cover.onload = null;
-                cover.onerror = null;
-                cover.alt = 'Cover unavailable';
-                cover.src = '/static/img/episode-default.jpg';
             }
         };
         cover.src = `/episodes/${id}/cover/`;
@@ -482,6 +482,7 @@
                 if (name === 'episode-player' && previous.dataset.sourceUrl === node.dataset.sourceUrl && previous.dataset.status === node.dataset.status) return;
                 node.querySelectorAll('script').forEach(script => script.remove());
                 previous.replaceWith(node);
+                showLoadedCovers(node);
                 window.htmx?.process(node);
             });
             if (scroll !== undefined) document.querySelector('main').scrollTop = scroll;
@@ -957,11 +958,24 @@
         update();
     }
 
+    function showLoadedCovers(root = document) {
+        root.querySelectorAll('[data-page-cover][hidden]').forEach(image => {
+            if (image.complete && image.naturalWidth > 0) image.hidden = false;
+        });
+    }
+
     function init() {
         byId('rssConfirmModal')?.addEventListener('cancel', event => {
             if (event.currentTarget.dataset.busy === 'true') event.preventDefault();
         });
-        document.addEventListener('htmx:afterSwap', syncButtons);
+        document.addEventListener('load', event => {
+            if (event.target.hasAttribute?.('data-page-cover')) event.target.hidden = false;
+        }, true);
+        showLoadedCovers();
+        document.addEventListener('htmx:afterSwap', () => {
+            showLoadedCovers();
+            syncButtons();
+        });
         document.addEventListener('htmx:beforeRequest', event => {
             if (event.detail.elt.id !== 'add-episode-form') return;
             beginEpisodeCreation();

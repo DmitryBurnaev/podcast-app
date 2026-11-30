@@ -1,4 +1,5 @@
 {% extends page_shell|default("base.html") %}
+{% from "snippets/covers.html" import cover_image %}
 
 {% block search %}
     <div id="search-block" class="flex-1 max-w mb-4 hidden">
@@ -35,11 +36,7 @@
                 <div class="p-3 flex items-start gap-4">
                     <!-- Podcast Image/Icon -->
                     <div class="flex-shrink-0">
-                        <img class="icon-18 rounded-lg object-cover"
-                             src="/podcasts/{{ podcast.id }}/cover/"
-                             alt="{{ podcast.name }}"
-                             onerror="this.src='/static/img/podcast-default.jpg'"
-                        >
+                        {{ cover_image('/podcasts/' ~ podcast.id ~ '/cover/', 'icon-18 rounded-lg') }}
                     </div>
                     <!-- Podcast Info -->
                     <div class="flex-1 min-w-0">

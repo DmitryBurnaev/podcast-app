@@ -1,4 +1,5 @@
 {% extends page_shell|default("base.html") %}
+{% from "snippets/covers.html" import cover_image %}
 {% block breadcrumbs %}<div data-refresh-region="breadcrumbs">
     <!-- Breadcrumbs -->
     <div class="flex">
@@ -16,13 +17,14 @@
 
     <!-- Two Column Layout: Left - Podcast Info (1/4), Right - Edit Form (3/4) -->
     <div class="grid grid-cols-1 lg:grid-cols-4 gap-6 mb-6">
-{% block refresh_podcast_summary %}<div data-refresh-region="podcast-summary" class="lg:col-span-1">
+{% block refresh_podcast_summary %}
+    {% set cover_url = '/podcasts/' ~ podcast.id ~ '/cover/' %}
+<div data-refresh-region="podcast-summary" class="lg:col-span-1">
         <!-- Left Column: Podcast Overview Card (1/4 width) -->
         <div class="podcast-summary-card lg:col-span-1 bg-slate-800 rounded-lg border border-slate-700 overflow-hidden relative flex flex-col h-full">
             <!-- Background Image with Blur -->
             <div class="detail-summary-background absolute inset-0 overflow-hidden">
-                <img src="/podcasts/{{ podcast.id }}/cover/" alt="{{ podcast.name }}"
-                     class="w-full h-full object-cover blur-3xl opacity-20" onerror="this.src='/static/img/podcast-default.jpg'">
+                {{ cover_image(cover_url, 'w-full h-full blur-3xl opacity-20') }}
             </div>
 
             <!-- Content -->
@@ -30,11 +32,7 @@
                 <div class="podcast-main-content">
                 <!-- Podcast Image -->
                 <div class="mb-4 flex justify-center">
-                    <img class="w-24 h-24 rounded-full object-cover border-4 border-slate-700 shadow-lg"
-                         src="/podcasts/{{ podcast.id }}/cover/"
-                         alt="{{ podcast.name }}"
-                         onerror="this.src='/static/img/podcast-default.jpg'"
-                    >
+                    {{ cover_image(cover_url, 'w-24 h-24 rounded-full border-4 border-slate-700 shadow-lg') }}
                 </div>
 
                 <!-- Podcast Info -->

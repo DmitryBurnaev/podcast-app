@@ -25,6 +25,27 @@
     height: 40px !important;
 }
 
+.cover-frame {
+    position: relative;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    background: #334155;
+}
+.cover-frame > svg {
+    width: 50%;
+    height: 50%;
+    color: #94a3b8;
+}
+.cover-frame > img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    background-color: #334155;
+}
+
 [hidden] { display: none !important; }
 button:disabled { cursor: wait; opacity: .55; }
 [data-refresh-region="episode-player"] button:disabled,
