@@ -102,33 +102,9 @@ async def check_state(episodes: Iterable["Episode"]) -> list[dict]:
         filename = episode.audio_filename
         event_key = redis_client.get_key_by_filename(filename)
         current_state = current_states.get(event_key)
-        if episode.status not in Episode.PROGRESS_STATUSES:
-            current_file_size = 0
-            total_file_size = 0
-            completed = 100 if episode.status == EpisodeStatus.PUBLISHED else 0
-            status = str(episode.status)
-        elif current_state:
-            current_file_size = max(0, current_state["processed_bytes"])
-            total_file_size = max(0, current_state["total_bytes"])
-            completed = (
-                min(100, round(current_file_size / total_file_size * 100, 2))
-                if total_file_size
-                else 0
-            )
-            status = (
-                str(EpisodeStatus.CANCELING)
-                if episode.status == EpisodeStatus.CANCELING
-                else str(current_state["status"])
-            )
-        else:
-            current_file_size = 0
-            total_file_size = 0
-            completed = 0
-            status = str(
-                EpisodeStatus.CANCELING
-                if episode.status == EpisodeStatus.CANCELING
-                else EpisodeStatus.DL_PENDING
-            )
+        status, completed, current_file_size, total_file_size = progress_values(
+            episode.status, current_state
+        )
 
         result.append(
             {
@@ -142,6 +118,22 @@ async def check_state(episodes: Iterable["Episode"]) -> list[dict]:
         )
 
     return result
+
+
+def progress_values(episode_status: str, current_state: dict | None) -> tuple[str, float, int, int]:
+    """Combine the persisted lifecycle status with Redis transfer counters."""
+    if episode_status not in Episode.PROGRESS_STATUSES:
+        return str(episode_status), 100 if episode_status == EpisodeStatus.PUBLISHED else 0, 0, 0
+
+    canceling = episode_status == EpisodeStatus.CANCELING
+    if not current_state:
+        return str(EpisodeStatus.CANCELING if canceling else EpisodeStatus.DL_PENDING), 0, 0, 0
+
+    processed = max(0, current_state["processed_bytes"])
+    total = max(0, current_state["total_bytes"])
+    completed = min(100, round(processed / total * 100, 2)) if total else 0
+    status = str(EpisodeStatus.CANCELING if canceling else current_state["status"])
+    return status, completed, processed, total
 
 
 async def reset_episode_progress(episode: Episode) -> None:

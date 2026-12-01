@@ -81,6 +81,11 @@ class TestRQTaskRun:
         monkeypatch.setattr("src.modules.tasks.base.SASessionUOW", lambda: MockUOW(session))
         task = SuccessfulTaskForTest()
 
+        def verify_committed() -> None:
+            session.commit.assert_awaited_once_with()
+
+        after_commit = AsyncMock(side_effect=verify_committed)
+        monkeypatch.setattr(task, "after_commit", after_commit)
         result = await task._perform_and_run(1, force=True)
 
         assert result == TaskResultCode.SUCCESS
@@ -88,6 +93,7 @@ class TestRQTaskRun:
         assert task.task_context.job_id == "successfultaskfortest_1_force_True_"
         session.commit.assert_awaited_once_with()
         session.rollback.assert_not_awaited()
+        after_commit.assert_awaited_once_with()
 
     async def test_perform_and_run__error__rolls_back_transaction(
         self,
@@ -97,6 +103,8 @@ class TestRQTaskRun:
         session = MockSession()
         monkeypatch.setattr("src.modules.tasks.base.SASessionUOW", lambda: MockUOW(session))
         task = FailingTaskForTest()
+        after_commit = AsyncMock()
+        monkeypatch.setattr(task, "after_commit", after_commit)
 
         result = await task._perform_and_run(2)
 
@@ -104,6 +112,7 @@ class TestRQTaskRun:
         assert task.db_session is session
         session.commit.assert_not_awaited()
         session.rollback.assert_awaited_once_with()
+        after_commit.assert_not_awaited()
 
     def test_call__wraps_lifespan_and_closes_resources(
         self,

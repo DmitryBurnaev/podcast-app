@@ -1,4 +1,20 @@
+from dataclasses import dataclass
+
 from pydantic import BaseModel, ConfigDict
+
+
+@dataclass(frozen=True, slots=True)
+class StreamEpisode:
+    id: int
+    status: str
+    download_key: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class StreamProgress:
+    status: str
+    completed: float
+    total_file_size: int
 
 
 class ProgressEpisodeResponse(BaseModel):

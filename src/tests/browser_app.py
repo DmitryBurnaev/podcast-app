@@ -19,7 +19,7 @@ from pydantic import SecretStr
 import pytest
 from rq.exceptions import NoSuchJobError
 from rq.job import Job, JobStatus
-from sqlalchemy import select, text, update
+from sqlalchemy import event, select, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -29,13 +29,14 @@ from src.modules.common.constants import AuthSkip
 from src.modules.db.models import Episode, File, Podcast, User
 from src.modules.db.models.media import MediaType
 from src.modules.db.models.podcasts import EpisodeStatus
+from src.modules.services.progress_events import publish_progress_status
 from src.modules.tasks import DownloadEpisodeTask, DownloadEpisodeImageTask, GenerateRSSTask
 from src.modules.tasks.base import RQTask, TaskResultCode
 from src.modules.utils import common
 from src.modules.utils.common import SourceInfo, SourceMediaInfo, utcnow
 from src.settings import APP_DIR
 from src.settings.app import AppSettings, FlagsSettings
-from src.settings.db import DBSettings
+from src.settings.db import DBSettings, RedisSettings
 from src.tests.fakes import EnqueuedTask, FakeMediaSource, FakeRedis, FakeStorage, FakeTaskQueue
 from src.tests.helpers import create_test_schema
 from src.tests.mocks import mock_target_class
@@ -98,13 +99,57 @@ class BrowserStorage(FakeStorage):
         return f"{self.service_url}__browser__/{filename}"
 
 
+class BrowserPubSub:
+    def __init__(self, subscriptions: dict[str, set[asyncio.Queue[str]]]) -> None:
+        self.subscriptions = subscriptions
+        self.messages: asyncio.Queue[str] = asyncio.Queue()
+        self.channels: tuple[str, ...] = ()
+
+    async def subscribe(self, *channels: str) -> None:
+        self.channels = channels
+        for channel in channels:
+            self.subscriptions.setdefault(channel, set()).add(self.messages)
+
+    async def get_message(self, timeout: float) -> dict[str, str] | None:
+        try:
+            return {"data": await asyncio.wait_for(self.messages.get(), timeout)}
+        except TimeoutError:
+            return None
+
+    async def aclose(self) -> None:
+        for channel in self.channels:
+            self.subscriptions[channel].discard(self.messages)
+
+
+class BrowserRedis(FakeRedis):
+    mocked_methods = (*FakeRedis.mocked_methods, "async_pubsub")
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.subscriptions: dict[str, set[asyncio.Queue[str]]] = {}
+
+    def async_pubsub(self, **_options: object) -> BrowserPubSub:
+        return BrowserPubSub(self.subscriptions)
+
+    async def async_publish(self, channel: str, message: str) -> None:
+        await super().async_publish(channel, message)
+        for subscriber in self.subscriptions.get(channel, ()):
+            subscriber.put_nowait(message)
+
+
 class BrowserQueue(FakeTaskQueue):
-    def __init__(self, factory: async_sessionmaker[AsyncSession], redis: FakeRedis) -> None:
+    def __init__(
+        self,
+        factory: async_sessionmaker[AsyncSession],
+        redis: BrowserRedis,
+        settings: RedisSettings,
+    ) -> None:
         super().__init__()
         self.factory = factory
         self.redis = redis
         self.loop: asyncio.AbstractEventLoop | None = None
         self.jobs: dict[str, BrowserJob] = {}
+        self.redis_settings = settings
 
     def enqueue(self, task: RQTask, *args: object, **kwargs: object) -> EnqueuedTask:
         entry = super().enqueue(task, *args, **kwargs)
@@ -130,6 +175,9 @@ class BrowserQueue(FakeTaskQueue):
                 if episode.status == EpisodeStatus.CANCELING:
                     episode.status = EpisodeStatus.NEW
                     await session.commit()
+                    await publish_progress_status(
+                        [(episode.owner_id, episode.id)], self.redis_settings
+                    )
                     return
                 key = episode.audio_filename.partition(".")[0]
                 self.redis.content[key] = {
@@ -145,6 +193,14 @@ class BrowserQueue(FakeTaskQueue):
                     episode.status = EpisodeStatus.PUBLISHED
                     episode.published_at = utcnow()
                     await session.commit()
+                    await publish_progress_status(
+                        [(episode.owner_id, episode.id)], self.redis_settings
+                    )
+                else:
+                    await self.redis.async_publish(
+                        self.redis_settings.progress_pubsub_ch,
+                        self.redis_settings.progress_pubsub_signal,
+                    )
 
     async def finish_rss(self, job: BrowserJob) -> None:
         job.state = JobStatus.STARTED
@@ -195,13 +251,13 @@ def make_browser_app() -> main.PodcastApp:
         flags=FlagsSettings(debug_mode=True, api_debug_mode=False),
         media_cache_dir=Path("/private/tmp/podcast-browser-cache"),
     )
-    redis = FakeRedis()
+    redis = BrowserRedis()
     storage = BrowserStorage(service_url)
     if os.environ.get("BROWSER_COVER_FIXTURES") == "1":
         storage.files[COVER_FIXTURE_PATH] = (
             APP_DIR / "static/img/episode-default.jpg"
         ).read_bytes()
-    queue = BrowserQueue(factory, redis)
+    queue = BrowserQueue(factory, redis, settings.redis)
     source = BrowserSource()
     # Keep the patch installers alive for the lifetime of this separate process.
     installers = [mock_target_class(fake, patch) for fake in (redis, storage, queue)]
@@ -316,6 +372,59 @@ def make_browser_app() -> main.PodcastApp:
     patch.setattr(main, "close_database", engine.dispose)
     patch.setattr(main, "make_admin", lambda _: None)
     app = main.make_app(settings=settings)
+    if os.environ.get("BROWSER_SQL_TRACE") == "1":
+        select_count = 0
+
+        def capture_select(
+            _connection: object,
+            _cursor: object,
+            statement: str,
+            *_args: object,
+        ) -> None:
+            nonlocal select_count
+            if statement.lstrip().upper().startswith("SELECT"):
+                select_count += 1
+
+        event.listen(engine.sync_engine, "before_cursor_execute", capture_select)
+
+        @get(
+            "/__browser__/selects",
+            opt={AuthSkip.SKIP_AUTH_API: True, AuthSkip.SKIP_AUTH_WEB: True},
+        )
+        async def selects() -> dict[str, int]:
+            subscribers = sum(len(subscribers) for subscribers in redis.subscriptions.values())
+            return {"selects": select_count, "progress_subscribers": subscribers}
+
+        @get(
+            "/__browser__/visibility",
+            opt={AuthSkip.SKIP_AUTH_API: True, AuthSkip.SKIP_AUTH_WEB: True},
+        )
+        async def visibility() -> Response[str]:
+            # Some embedded browser builds report every open document as visible.
+            return Response(
+                """
+                <!doctype html>
+                <button type="button" disabled>Simulate hidden tab</button>
+                <iframe src="/" title="Podcast dashboard"></iframe>
+                <script>
+                    const button = document.querySelector('button');
+                    const frame = document.querySelector('iframe');
+                    frame.addEventListener('load', () => { button.disabled = false; });
+                    let hidden = false;
+                    button.addEventListener('click', () => {
+                        hidden = !hidden;
+                        const doc = frame.contentDocument;
+                        Object.defineProperty(doc, 'hidden', {configurable: true, get: () => hidden});
+                        doc.dispatchEvent(new Event('visibilitychange'));
+                        button.textContent = hidden ? 'Simulate visible tab' : 'Simulate hidden tab';
+                    });
+                </script>
+                """,
+                media_type="text/html",
+            )
+
+        app.register(selects)
+        app.register(visibility)
 
     @get("/__browser__/audio.wav", opt={AuthSkip.SKIP_AUTH_API: True, AuthSkip.SKIP_AUTH_WEB: True})
     async def audio() -> Response[bytes]:

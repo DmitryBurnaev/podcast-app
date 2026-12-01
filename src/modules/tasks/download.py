@@ -1,17 +1,19 @@
 import os.path
 import logging
+from datetime import datetime
 from pathlib import Path
 
+from sqlalchemy.ext.asyncio import AsyncSession
 from yt_dlp.utils import YoutubeDLError
 
 from src.modules.utils import download
-from src.modules.common.constants import EpisodeStatus
 from src.modules.common.exceptions import UserCancellationError, DownloadingInterrupted
 from src.modules.db.models import Episode
+from src.modules.db.models.podcasts import EpisodeStatus
 from src.modules.db.repositories import EpisodeRepository, FileRepository, FilterT
 from src.modules.common.types import SystemScope
 from src.modules.db.utils import cookie_file_ctx
-from src.modules.services.redis import RedisClient
+from src.modules.services.progress_events import publish_progress_status
 from src.modules.services.storage import StorageS3
 from src.modules.tasks.base import TaskResultCode, RQTask
 from src.modules.tasks.rss import GenerateRSSTask
@@ -42,10 +44,15 @@ class DownloadEpisodeTask(RQTask):
     episode_repository: EpisodeRepository
     file_repository: FileRepository
 
+    def __init__(self, db_session: AsyncSession | None = None) -> None:
+        super().__init__(db_session)
+        self._progress_targets: set[tuple[int, int]] = set()
+
     # pylint: disable=arguments-differ
     async def run(self, episode_id: int) -> TaskResultCode:
         """Prepare dependencies and run the episode download workflow."""
         self.storage = StorageS3()
+        self._progress_targets = set()
         if self._task_context is None:
             self.task_context = self._prepare_task_context(episode_id)
 
@@ -59,8 +66,10 @@ class DownloadEpisodeTask(RQTask):
             message = "Episode downloading was interrupted by user canceling: %r"
             logger.log(log_levels[TaskResultCode.CANCEL], message, exc)
             code = TaskResultCode.CANCEL
-            await self.episode_repository.update_by_ids(
-                [episode_id], {"status": Episode.Status.NEW}
+            self._progress_targets.update(
+                await self.episode_repository.update_progress_status(
+                    {"id": episode_id}, status=EpisodeStatus.NEW
+                )
             )
 
         except DownloadingInterrupted as exc:
@@ -70,13 +79,12 @@ class DownloadEpisodeTask(RQTask):
 
         except Exception as exc:
             logger.exception("Unable to prepare/publish episode: %r", exc)
-            await self.episode_repository.update_by_ids(
-                [episode_id], {"status": Episode.Status.ERROR}
+            self._progress_targets.update(
+                await self.episode_repository.update_progress_status(
+                    {"id": episode_id}, status=EpisodeStatus.ERROR
+                )
             )
             code = TaskResultCode.ERROR
-
-        finally:
-            await self._publish_redis_signal()
 
         return code
 
@@ -96,17 +104,15 @@ class DownloadEpisodeTask(RQTask):
         await self._save_job_id(episode)
         await self._check_is_needed(episode)
         await self._remove_unfinished(episode)
-        await self._update_episodes(episode, update_data={"status": Episode.Status.DOWNLOADING})
+        await self._update_episodes(episode, status=EpisodeStatus.DOWNLOADING)
         self.tmp_audio_path = await self._download_episode(episode)
 
         await self._process_file(episode, self.tmp_audio_path)
         remote_file_size = await self._upload_file(episode, self.tmp_audio_path)
         await self._update_episodes(
             episode,
-            update_data={
-                "status": Episode.Status.PUBLISHED,
-                "published_at": episode.created_at,
-            },
+            status=EpisodeStatus.PUBLISHED,
+            published_at=episode.created_at,
         )
         await self._update_files(episode, {"size": remote_file_size, "available": True})
         await self._update_all_rss(episode.source_id)
@@ -143,10 +149,8 @@ class DownloadEpisodeTask(RQTask):
             )
             await self._update_episodes(
                 episode,
-                update_data={
-                    "status": Episode.Status.PUBLISHED,
-                    "published_at": episode.created_at,
-                },
+                status=EpisodeStatus.PUBLISHED,
+                published_at=episode.created_at,
             )
             await self._update_files(episode, {"size": stored_file_size, "available": True})
             await self._update_all_rss(episode.source_id)
@@ -186,7 +190,7 @@ class DownloadEpisodeTask(RQTask):
                     episode.source_id,
                     exc,
                 )
-                await self._update_episodes(episode, {"status": Episode.Status.ERROR})
+                await self._update_episodes(episode, status=EpisodeStatus.ERROR)
                 await self._update_files(episode, {"available": False})
                 raise DownloadingInterrupted(code=TaskResultCode.ERROR) from exc
 
@@ -231,12 +235,12 @@ class DownloadEpisodeTask(RQTask):
         remote_path = await processing_utils.upload_episode(tmp_audio_path)
         if not remote_path:
             logger.warning("=== [%s] UPLOADING was broken === ", episode.source_id)
-            await self._update_episodes(episode, {"status": Episode.Status.ERROR})
+            await self._update_episodes(episode, status=EpisodeStatus.ERROR)
             raise DownloadingInterrupted(code=TaskResultCode.ERROR)
 
         result_file_size = await self.storage.get_file_size(dst_path=remote_path)
         if not result_file_size:
-            await self._update_episodes(episode, {"status": Episode.Status.ERROR})
+            await self._update_episodes(episode, status=EpisodeStatus.ERROR)
             raise DownloadingInterrupted(
                 code=TaskResultCode.ERROR, message="Uploaded audio is missing or empty in storage"
             )
@@ -259,7 +263,9 @@ class DownloadEpisodeTask(RQTask):
         generate_rss_task = GenerateRSSTask(db_session=self.db_session)
         await generate_rss_task.run(*podcast_ids)
 
-    async def _update_episodes(self, episode: Episode, update_data: dict) -> None:
+    async def _update_episodes(
+        self, episode: Episode, *, status: EpisodeStatus, published_at: datetime | None = None
+    ) -> None:
         """Updating data for episodes (filtered by source_id and source_type)"""
 
         filter_kwargs: dict[str, FilterT] = {
@@ -267,8 +273,12 @@ class DownloadEpisodeTask(RQTask):
             "source_type": episode.source_type,
             "status__ne": Episode.Status.ARCHIVED,
         }
-        logger.debug("Episodes update filter: %s | data: %s", filter_kwargs, update_data)
-        await self.episode_repository.update_by_filters(filters=filter_kwargs, value=update_data)
+        logger.debug("Updating episodes to %s", status)
+        self._progress_targets.update(
+            await self.episode_repository.update_progress_status(
+                filter_kwargs, status=status, published_at=published_at
+            )
+        )
         await self.uow.refresh(episode)
 
     async def _update_files(self, episode: Episode, update_data: dict) -> None:
@@ -281,11 +291,8 @@ class DownloadEpisodeTask(RQTask):
             value=update_data,
         )
 
-    async def _publish_redis_signal(self) -> None:
-        await RedisClient().async_publish(
-            channel=self.settings.redis.progress_pubsub_ch,
-            message=self.settings.redis.progress_pubsub_signal,
-        )
+    async def after_commit(self) -> None:
+        await publish_progress_status(self._progress_targets, self.settings.redis)
 
 
 class UploadedEpisodeTask(DownloadEpisodeTask):
@@ -300,6 +307,7 @@ class UploadedEpisodeTask(DownloadEpisodeTask):
         :raise: DownloadingInterrupted (if downloading is broken or unnecessary)
         """
         episode: Episode = await self.episode_repository.get(episode_id)
+        self._progress_targets.add((episode.owner_id, episode.id))
         logger.info(
             "=== [%s] START performing uploaded episodes: %s ===",
             episode.source_id,

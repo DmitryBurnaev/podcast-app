@@ -1,4 +1,8 @@
+import asyncio
 import logging
+from collections.abc import Collection
+
+from redis.exceptions import RedisError
 
 from src.modules.common.types import OwnerScope
 from src.modules.db.repositories import EpisodeRepository, PodcastRepository
@@ -7,13 +11,46 @@ from src.modules.schemas.progress import (
     ProgressEpisodeResponse,
     ProgressItemResponse,
     ProgressPodcastResponse,
+    StreamEpisode,
+    StreamProgress,
 )
-from src.modules.utils.processing import check_state
+from src.modules.services.redis import RedisClient
+from src.modules.utils.processing import check_state, progress_values
 
 logger = logging.getLogger(__name__)
 
 
 class ProgressOperations:
+
+    async def stream_snapshot(
+        self, user_scope: OwnerScope, episode_ids: Collection[int], *, include_active: bool
+    ) -> list[StreamEpisode]:
+        async with SASessionUOW() as uow:
+            return await EpisodeRepository(uow.session, scope=user_scope).stream_episodes(
+                episode_ids, include_active=include_active
+            )
+
+    async def stream_progress(
+        self, episodes: Collection[StreamEpisode]
+    ) -> dict[int, StreamProgress]:
+        keys = {episode.download_key for episode in episodes if episode.download_key}
+        states: dict = {}
+        if keys:
+            try:
+                states = await asyncio.wait_for(
+                    RedisClient().async_get_many(keys, pkey="event_key"), timeout=1.0
+                )
+            except RedisError, TimeoutError, ValueError:
+                logger.debug("Unable to read active progress from Redis")
+
+        updates = {}
+        for episode in episodes:
+            status, completed, _, size = progress_values(
+                episode.status, states.get(episode.download_key)
+            )
+            updates[episode.id] = StreamProgress(status, completed, size)
+
+        return updates
 
     async def get_progress(
         self,

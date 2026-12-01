@@ -34,6 +34,9 @@ class RQTask:
         """We need to override this method to implement main task logic"""
         raise NotImplementedError
 
+    async def after_commit(self) -> None:
+        """Publish effects that depend on the task transaction being visible."""
+
     def __call__(self, *args, **kwargs) -> TaskResultCode:
         logger.info("==== STARTED task %s ====", self.name)
 
@@ -73,6 +76,12 @@ class RQTask:
 
             result = TaskResultCode.ERROR
             logger.exception("Couldn't perform task %s | error %r", self.name, exc)
+
+        else:
+            try:
+                await self.after_commit()
+            except Exception:
+                logger.exception("Post-commit hook failed for task %s", self.name)
 
         finally:
             self._uow = None

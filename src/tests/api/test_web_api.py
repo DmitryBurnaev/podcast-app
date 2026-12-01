@@ -841,6 +841,42 @@ class TestBrowserEpisodes:
 
 
 class TestBrowserProgressAndRSS:
+    async def test_worker_progress_targets_and_stream_snapshot_are_owner_scoped(
+        self, functional_session: AsyncSession, db_user: User, db_podcast: Podcast
+    ) -> None:
+        own = await add_episode(functional_session, db_user, db_podcast, EpisodeStatus.DOWNLOADING)
+        other = User(email="progress-other@podcast.example", password="hash", is_active=True)
+        functional_session.add(other)
+        await functional_session.flush()
+        other_podcast = Podcast(
+            name="Other progress podcast",
+            description="",
+            publish_id=Podcast.generate_publish_id(),
+            owner_id=other.id,
+        )
+        functional_session.add(other_podcast)
+        await functional_session.commit()
+        foreign = await add_episode(functional_session, other, other_podcast)
+        foreign.source_id = own.source_id
+        await functional_session.commit()
+
+        owned = EpisodeRepository(functional_session, scope=OwnerScope(db_user.id))
+        snapshot = await owned.stream_episodes({foreign.id}, include_active=True)
+        assert [(item.id, item.status) for item in snapshot] == [(own.id, "DOWNLOADING")]
+        assert snapshot[0].download_key == own.audio_filename.partition(".")[0]
+
+        worker = EpisodeRepository(functional_session, scope=SystemScope.ALL)
+        targets = await worker.update_progress_status(
+            {"source_id": own.source_id, "source_type": own.source_type},
+            status=EpisodeStatus.ERROR,
+        )
+        assert targets == {(db_user.id, own.id), (other.id, foreign.id)}
+        await functional_session.commit()
+        snapshot = await owned.stream_episodes({own.id, foreign.id}, include_active=False)
+        assert [(item.id, item.status, item.download_key) for item in snapshot] == [
+            (own.id, "ERROR", None)
+        ]
+
     async def test_progress_handles_unknown_size_and_stale_redis(
         self,
         browser_session: BrowserSession,
