@@ -1,12 +1,15 @@
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, create_autospec
+from xml.etree import ElementTree
 
 import pytest
 
 from src.modules.common.constants import EpisodeStatus, FileType
+from src.modules.db.repositories import EpisodeRepository
 from src.modules.tasks.base import TaskResultCode
 from src.modules.tasks.rss import GenerateRSSTask
+from src.modules.utils.common import utcnow
 from src.tests.factories import make_episode, make_file, make_podcast
 from src.tests.fakes import FakeStorage
 from src.tests.mocks import MockSession, MockStorageS3
@@ -137,33 +140,46 @@ class TestGenerateRSSTaskGenerate:
         task.file_repository.update_by_ids.assert_not_awaited()
         task.file_repository.create.assert_not_awaited()
 
-    async def test_render_rss_to_file__renders_published_episodes(
+    async def test_render_rss_to_file__includes_only_published_episodes_with_playable_audio(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
     ) -> None:
-        template_dir = tmp_path / "templates" / "rss"
-        template_dir.mkdir(parents=True)
-        (template_dir / "feed_template.xml").write_text(
-            "{{ podcast.name }}:{% for episode in episodes %}{{ episode.title }};{% endfor %}",
-            encoding="utf-8",
-        )
-        rss_dir = tmp_path / "rss"
-        rss_dir.mkdir()
-        episodes = [make_episode(title="Published", status=EpisodeStatus.PUBLISHED)]
-        episode_repository = SimpleNamespace(all=AsyncMock(return_value=episodes))
+        no_audio = make_episode(id=1, title="Missing audio", status=EpisodeStatus.PUBLISHED)
+        unavailable = make_episode(id=2, title="Unavailable audio", status=EpisodeStatus.PUBLISHED)
+        unavailable.audio = make_file(id=2, available=False)
+        empty = make_episode(id=3, title="Empty audio", status=EpisodeStatus.PUBLISHED)
+        empty.audio = make_file(id=3, size=0)
+        playable = make_episode(id=4, title="Playable", status=EpisodeStatus.PUBLISHED)
+        playable.audio = make_file(id=4, size=128)
+        episodes = [no_audio, unavailable, empty, playable]
+        for episode in episodes:
+            episode.published_at = utcnow()
+
+        episode_repository = create_autospec(EpisodeRepository, instance=True, spec_set=True)
+        episode_repository.all.return_value = episodes
         monkeypatch.setattr(
             "src.modules.tasks.rss.EpisodeRepository",
             Mock(return_value=episode_repository),
         )
         task = GenerateRSSTask(db_session=MockSession())
-        task.settings = SimpleNamespace(template_path=tmp_path / "templates", tmp_rss_path=rss_dir)
+        monkeypatch.setattr(type(task.settings), "tmp_rss_path", tmp_path)
         podcast = make_podcast(id=10, name="Podcast")
 
         result = await task._render_rss_to_file(podcast)
 
-        assert result == rss_dir / f"{podcast.publish_id}.xml"
-        assert result.read_text(encoding="utf-8") == "Podcast:Published;"
+        assert result == tmp_path / f"{podcast.publish_id}.xml"
+        feed = ElementTree.parse(result)
+        assert feed.findtext("./channel/title") == "Podcast"
+        [item] = feed.findall("./channel/item")
+        assert item.findtext("title") == playable.title
+        enclosure = item.find("enclosure")
+        assert enclosure is not None
+        assert enclosure.attrib == {
+            "url": playable.audio_url,
+            "type": playable.audio.content_type,
+            "length": str(playable.audio.size),
+        }
         episode_repository.all.assert_awaited_once_with(
             podcast_id=podcast.id,
             status=EpisodeStatus.PUBLISHED,

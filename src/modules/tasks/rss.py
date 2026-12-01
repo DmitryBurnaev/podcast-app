@@ -82,7 +82,7 @@ class GenerateRSSTask(RQTask):
         return {podcast.id: TaskResultCode.SUCCESS}
 
     async def _render_rss_to_file(self, podcast: Podcast) -> Path:
-        """Generate rss for Podcast and Episodes marked as "published" """
+        """Render the podcast feed with playable published episodes."""
 
         logger.info("Podcast #%i: RSS generation has been started", podcast.id)
         episode_repository = EpisodeRepository(self.db_session, scope=SystemScope.ALL)
@@ -91,7 +91,12 @@ class GenerateRSSTask(RQTask):
             status=EpisodeStatus.PUBLISHED,
             published_at__isnot=None,
         )
-        context = {"episodes": episodes, "settings": self.settings}
+        playable_episodes = [
+            episode
+            for episode in episodes
+            if episode.audio is not None and episode.audio.size > 0 and episode.audio_url
+        ]
+        context = {"episodes": playable_episodes, "settings": self.settings}
         logger.info("Podcast #%i: Adding chapters", podcast.id)
         rss_path = self.settings.template_path / "rss" / "feed_template.xml"
 
