@@ -55,7 +55,7 @@ __all__ = (
     "UserAccessTokenRepository",
 )
 
-from src.modules.schemas.statistics import DashboardEpisode, PodcastStatistics
+from src.modules.schemas.statistics import DashboardEpisode, DashboardPodcast, PodcastStatistics
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 logger = logging.getLogger(__name__)
@@ -447,6 +447,20 @@ class PodcastRepository(BaseRepository[Podcast]):
 
     model = Podcast
     scope_field = "owner_id"
+
+    async def dashboard_cards(self, limit: int) -> list[DashboardPodcast]:
+        """Read the fields displayed on the dashboard in podcast ID order."""
+        statement = (
+            select(Podcast.id, Podcast.name, Podcast.description).order_by(Podcast.id).limit(limit)
+        )
+        if isinstance(self.scope, OwnerScope):
+            statement = statement.where(Podcast.owner_id == self.scope.user_id)
+
+        rows = await self.session.execute(statement)
+        return [
+            DashboardPodcast(id=podcast_id, name=name, description=description)
+            for podcast_id, name, description in rows
+        ]
 
     async def all_with_aggregations(
         self,

@@ -9,19 +9,20 @@ from uuid import uuid4
 
 import pytest
 from litestar.testing import TestClient
+from redis.exceptions import ConnectionError as RedisConnectionError
 from rq.exceptions import NoSuchJobError
 from rq.job import Job
-from sqlalchemy import event, func, select
+from sqlalchemy import event, func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from src.main import PodcastApp, make_app
 from src.modules.auth.tokens import AuthTokenType, TokenPayload, encode_jwt
-from src.modules.common.constants import SourceType
-from src.modules.common.types import OwnerScope
+from src.modules.common.constants import SourceType, format_file_size
+from src.modules.common.types import OwnerScope, SystemScope
 from src.modules.db.models import Episode, File, Podcast, User, UserSession
 from src.modules.db.models.media import MediaType
 from src.modules.db.models.podcasts import EpisodeStatus
-from src.modules.db.repositories import EpisodeRepository
+from src.modules.db.repositories import EpisodeRepository, FileRepository
 from src.modules.services import podcasts_operations
 from src.modules.tasks import GenerateRSSTask
 from src.modules.tasks.base import TaskResultCode
@@ -233,7 +234,7 @@ class TestBrowserDashboard:
         functional_session.add_all([*episodes, foreign_episode])
         await functional_session.commit()
 
-        statements = []
+        select_count = 0
 
         def capture_select(
             _connection: object,
@@ -241,17 +242,23 @@ class TestBrowserDashboard:
             statement: str,
             *_args: object,
         ) -> None:
+            nonlocal select_count
             if statement.lstrip().upper().startswith("SELECT"):
-                statements.append(statement)
+                select_count += 1
 
         event.listen(functional_engine.sync_engine, "before_cursor_execute", capture_select)
         try:
+            cold_response = browser_session.client.get("/")
+            cold_select_count = select_count
+            select_count = 0
             response = browser_session.client.get("/")
         finally:
             event.remove(functional_engine.sync_engine, "before_cursor_execute", capture_select)
 
+        assert cold_response.status_code == 200
         assert response.status_code == 200
-        assert len(statements) <= 26
+        assert cold_select_count == 5
+        assert select_count == 3
         assert db_podcast.name in response.text
         assert foreign_episode.title not in response.text
         assert episodes[0].title not in response.text
@@ -259,6 +266,92 @@ class TestBrowserDashboard:
         positions = [response.text.index(episode.title) for episode in reversed(episodes[1:])]
         assert positions == sorted(positions)
         assert 'data-status="DOWNLOADING"' in response.text
+
+    async def test_dashboard_updates_after_browser_edits_and_worker_file_changes(
+        self,
+        browser_session: BrowserSession,
+        functional_session: AsyncSession,
+        db_user: User,
+        db_podcast: Podcast,
+        mocked_redis: FakeRedis,
+    ) -> None:
+        client = browser_session.client
+        initial = client.get("/")
+        assert initial.status_code == 200
+        initial_key, initial_summary, ttl = mocked_redis.set_calls[-1]
+        assert ttl == 120
+        assert initial_summary["total_episodes"] == 0
+
+        renamed = client.patch(
+            f"/web-api/podcasts/{db_podcast.id}/",
+            json={"name": "Dashboard renamed"},
+        )
+        assert renamed.status_code == 200, renamed.text
+        assert "Dashboard renamed" in client.get("/").text
+        assert mocked_redis.set_calls[-1][0] != initial_key
+
+        audio = File(
+            type=MediaType.AUDIO,
+            owner_id=db_user.id,
+            path="dashboard.mp3",
+            source_url=SOURCE_URL,
+            size=1024,
+            available=True,
+            access_token=File.generate_token(),
+        )
+        episode = await add_episode(functional_session, db_user, db_podcast)
+        episode.audio = audio
+        await functional_session.commit()
+        assert format_file_size(1024) in client.get("/").text
+        assert mocked_redis.set_calls[-1][1]["total_episodes"] == 1
+
+        mocked_redis.error = RedisConnectionError("Redis unavailable")
+        files = FileRepository(functional_session, scope=SystemScope.ALL)
+        await files.update_by_filters({"source_url": SOURCE_URL}, {"size": 3072})
+        await functional_session.commit()
+        fallback = client.get("/")
+        assert fallback.status_code == 200
+        assert format_file_size(3072) in fallback.text
+
+        mocked_redis.error = None
+        assert format_file_size(3072) in client.get("/").text
+        assert mocked_redis.set_calls[-1][1]["total_size"] == 3072
+
+    async def test_bulk_transfer_invalidates_both_owners_only_after_commit(
+        self,
+        browser_session: BrowserSession,
+        functional_session: AsyncSession,
+        db_user: User,
+        db_podcast: Podcast,
+        mocked_redis: FakeRedis,
+    ) -> None:
+        other = User(email="dashboard-transfer@podcast.example", password="hash", is_active=True)
+        functional_session.add(other)
+        await functional_session.commit()
+        other_id, owner_id, podcast_id = other.id, db_user.id, db_podcast.id
+        podcast_name = db_podcast.name
+        client = browser_session.client
+        assert podcast_name in client.get("/").text
+        initial_key = mocked_redis.set_calls[-1][0]
+        read_revisions = select(User.dashboard_revision).where(User.id.in_([owner_id, other_id]))
+        read_revisions = read_revisions.order_by(User.id)
+        initial_revisions = list(await functional_session.scalars(read_revisions))
+
+        transfer = update(Podcast).where(Podcast.id == podcast_id).values(owner_id=other_id)
+        await functional_session.execute(transfer)
+        assert podcast_name in client.get("/").text
+        await functional_session.rollback()
+        assert list(await functional_session.scalars(read_revisions)) == initial_revisions
+        assert podcast_name in client.get("/").text
+        assert mocked_redis.set_calls[-1][0] == initial_key
+
+        await functional_session.execute(transfer)
+        await functional_session.commit()
+        assert list(await functional_session.scalars(read_revisions)) == [
+            revision + 1 for revision in initial_revisions
+        ]
+        assert podcast_name not in client.get("/").text
+        assert mocked_redis.set_calls[-1][0] != initial_key
 
 
 class TestBrowserPodcasts:

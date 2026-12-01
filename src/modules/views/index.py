@@ -4,9 +4,9 @@ from litestar.response import Template
 
 from src.modules.common.types import AppRequest
 from src.modules.db import SASessionUOW
-from src.modules.db.repositories import EpisodeRepository, PodcastRepository
+from src.modules.db.repositories import EpisodeRepository
 from src.modules.common.types import OwnerScope
-from src.modules.services.statistic import StatisticService
+from src.modules.services.dashboard import get_dashboard_summary
 from src.modules.views.base import BaseViewController
 
 
@@ -18,20 +18,18 @@ class IndexController(BaseViewController):
         user_scope: NamedDependency[OwnerScope],
     ) -> Template:
         """Render the application dashboard."""
+        summary = await get_dashboard_summary(user_scope, request.user.dashboard_revision)
         async with SASessionUOW() as uow:
-            podcast_repository = PodcastRepository(session=uow.session, scope=user_scope)
-            podcasts, _ = await podcast_repository.all_with_aggregations()
             episodes_repository = EpisodeRepository(session=uow.session, scope=user_scope)
             recent_episodes = await episodes_repository.recent_for_dashboard(limit=7)
-            stats = await StatisticService(uow, scope=user_scope).get_app_statistics()
 
         return self.get_response_template(
             template_name="index.html",
             context={
-                "podcasts": podcasts,
+                "podcasts": summary.podcasts,
                 "recent_episodes": recent_episodes,
                 "current": "home",
-                "stats": stats,
+                "stats": summary,
             },
             request=request,
         )
