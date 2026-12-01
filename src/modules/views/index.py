@@ -22,7 +22,7 @@ class IndexController(BaseViewController):
             podcast_repository = PodcastRepository(session=uow.session, scope=user_scope)
             podcasts, _ = await podcast_repository.all_with_aggregations()
             episodes_repository = EpisodeRepository(session=uow.session, scope=user_scope)
-            recent_episodes, _ = await episodes_repository.all_paginated(limit=7)
+            recent_episodes = await episodes_repository.recent_for_dashboard(limit=7)
             stats = await StatisticService(uow, scope=user_scope).get_app_statistics()
 
         return self.get_response_template(

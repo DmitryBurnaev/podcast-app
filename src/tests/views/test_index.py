@@ -32,7 +32,7 @@ class TestIndexController:
             all_with_aggregations=AsyncMock(return_value=(podcasts, 1))
         )
         episode_repository = SimpleNamespace(
-            all_paginated=AsyncMock(return_value=(recent_episodes, 1))
+            recent_for_dashboard=AsyncMock(return_value=recent_episodes)
         )
         statistic_service = SimpleNamespace(get_app_statistics=AsyncMock(return_value=stats))
         controller = _controller()
@@ -55,7 +55,7 @@ class TestIndexController:
 
         assert result is template
         podcast_repository.all_with_aggregations.assert_awaited_once_with()
-        episode_repository.all_paginated.assert_awaited_once_with(limit=7)
+        episode_repository.recent_for_dashboard.assert_awaited_once_with(limit=7)
         statistic_service.get_app_statistics.assert_awaited_once_with()
         controller.get_response_template.assert_called_once_with(
             template_name="index.html",

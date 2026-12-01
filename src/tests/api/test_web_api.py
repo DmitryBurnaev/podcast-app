@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import timedelta
 from unittest.mock import create_autospec
 from uuid import uuid4
 
@@ -10,8 +11,8 @@ import pytest
 from litestar.testing import TestClient
 from rq.exceptions import NoSuchJobError
 from rq.job import Job
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import event, func, select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from src.main import PodcastApp, make_app
 from src.modules.auth.tokens import AuthTokenType, TokenPayload, encode_jwt
@@ -24,7 +25,7 @@ from src.modules.db.repositories import EpisodeRepository
 from src.modules.services import podcasts_operations
 from src.modules.tasks import GenerateRSSTask
 from src.modules.tasks.base import TaskResultCode
-from src.modules.utils.common import SourceMediaInfo
+from src.modules.utils.common import SourceMediaInfo, utcnow
 from src.settings.app import AppSettings
 from src.tests.conftest import _make_settings
 from src.tests.fakes import (
@@ -188,6 +189,76 @@ class TestBrowserAuthentication:
         assert response.status_code == 403
         assert response.json()["error"]["code"] == "FORBIDDEN"
         assert await functional_session.scalar(select(func.count(Podcast.id))) == 0
+
+
+class TestBrowserDashboard:
+    async def test_home_shows_the_seven_latest_owned_episodes(
+        self,
+        browser_session: BrowserSession,
+        functional_session: AsyncSession,
+        functional_engine: AsyncEngine,
+        db_user: User,
+        db_podcast: Podcast,
+    ) -> None:
+        start = utcnow()
+        episodes = [
+            Episode(
+                title=f"Dashboard episode {index}",
+                source_id=f"dashboard-{index}",
+                podcast_id=db_podcast.id,
+                owner_id=db_user.id,
+                status=EpisodeStatus.DOWNLOADING if index == 7 else EpisodeStatus.PUBLISHED,
+                created_at=start + timedelta(minutes=index),
+            )
+            for index in range(8)
+        ]
+        other = User(email="dashboard-other@podcast.example", password="hash", is_active=True)
+        functional_session.add(other)
+        await functional_session.flush()
+        foreign_podcast = Podcast(
+            name="Foreign dashboard podcast",
+            description="",
+            publish_id=Podcast.generate_publish_id(),
+            owner_id=other.id,
+        )
+        functional_session.add(foreign_podcast)
+        await functional_session.flush()
+        foreign_episode = Episode(
+            title="Foreign dashboard episode",
+            source_id="foreign-dashboard",
+            podcast_id=foreign_podcast.id,
+            owner_id=other.id,
+            created_at=start + timedelta(minutes=8),
+        )
+        functional_session.add_all([*episodes, foreign_episode])
+        await functional_session.commit()
+
+        statements = []
+
+        def capture_select(
+            _connection: object,
+            _cursor: object,
+            statement: str,
+            *_args: object,
+        ) -> None:
+            if statement.lstrip().upper().startswith("SELECT"):
+                statements.append(statement)
+
+        event.listen(functional_engine.sync_engine, "before_cursor_execute", capture_select)
+        try:
+            response = browser_session.client.get("/")
+        finally:
+            event.remove(functional_engine.sync_engine, "before_cursor_execute", capture_select)
+
+        assert response.status_code == 200
+        assert len(statements) <= 26
+        assert db_podcast.name in response.text
+        assert foreign_episode.title not in response.text
+        assert episodes[0].title not in response.text
+        assert response.text.count("data-episode-card") == 7
+        positions = [response.text.index(episode.title) for episode in reversed(episodes[1:])]
+        assert positions == sorted(positions)
+        assert 'data-status="DOWNLOADING"' in response.text
 
 
 class TestBrowserPodcasts:

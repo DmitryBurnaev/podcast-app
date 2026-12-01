@@ -55,7 +55,7 @@ __all__ = (
     "UserAccessTokenRepository",
 )
 
-from src.modules.schemas.statistics import PodcastStatistics
+from src.modules.schemas.statistics import DashboardEpisode, PodcastStatistics
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 logger = logging.getLogger(__name__)
@@ -555,6 +555,32 @@ class EpisodeRepository(BaseRepository[Episode]):
 
     model = Episode
     scope_field = "owner_id"
+
+    async def recent_for_dashboard(self, limit: int) -> list[DashboardEpisode]:
+        """Read recent cards without instantiating episodes or loading their relations."""
+        statement = (
+            select(Episode.id, Episode.title, Episode.status, Episode.created_at, Podcast.name)
+            .select_from(Episode)
+            .join(Podcast, Episode.podcast_id == Podcast.id)
+            .where(Podcast.owner_id == Episode.owner_id)
+            .order_by(Episode.created_at.desc(), Episode.id.desc())
+            .limit(limit)
+        )
+        if isinstance(self.scope, OwnerScope):
+            statement = statement.where(Episode.owner_id == self.scope.user_id)
+
+        rows = await self.session.execute(statement)
+        return [
+            DashboardEpisode(
+                id=episode_id,
+                title=title,
+                status=status,
+                created_at=created_at,
+                podcast_name=podcast_name,
+                in_progress=status in Episode.PROGRESS_STATUSES,
+            )
+            for episode_id, title, status, created_at, podcast_name in rows
+        ]
 
     async def all_in_progress(self) -> list[Episode]:
         """Return current owner's episodes that are being processed."""

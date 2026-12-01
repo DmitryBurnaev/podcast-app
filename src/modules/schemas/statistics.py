@@ -1,8 +1,21 @@
+from dataclasses import dataclass
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from src.modules.common.constants import format_file_size
+
+
+@dataclass(frozen=True, slots=True)
+class DashboardEpisode:
+    """Fields used by the home page's recent episode cards."""
+
+    id: int
+    title: str
+    status: str
+    created_at: datetime
+    podcast_name: str
+    in_progress: bool
 
 
 class RecentActivity(BaseModel):
