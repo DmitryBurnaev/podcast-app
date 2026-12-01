@@ -36,7 +36,7 @@
                 <div class="p-3 flex items-start gap-4">
                     <!-- Podcast Image/Icon -->
                     <div class="flex-shrink-0">
-                        {{ cover_image('/podcasts/' ~ podcast.id ~ '/cover/', 'icon-18 rounded-lg') }}
+                        {{ cover_image('/podcasts/' ~ podcast.id ~ '/cover/' if podcast.image_id else '', 'icon-18 rounded-lg') }}
                     </div>
                     <!-- Podcast Info -->
                     <div class="flex-1 min-w-0">

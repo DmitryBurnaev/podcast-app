@@ -26,7 +26,9 @@ class TestIndexController:
     ) -> None:
         request = SimpleNamespace(user=SimpleNamespace(id=1, dashboard_revision=9))
         template = object()
-        podcasts = [DashboardPodcast(id=1, name="Podcast", description="Description")]
+        podcasts = [
+            DashboardPodcast(id=1, name="Podcast", description="Description", image_id=None)
+        ]
         recent_episodes = [object()]
         summary = DashboardSummary(podcasts=podcasts, total_episodes=1, total_size=0)
         episode_repository = SimpleNamespace(

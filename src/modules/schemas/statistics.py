@@ -16,6 +16,7 @@ class DashboardEpisode:
     created_at: datetime
     podcast_name: str
     in_progress: bool
+    image_id: int | None
 
 
 class DashboardPodcast(BaseModel):
@@ -24,6 +25,7 @@ class DashboardPodcast(BaseModel):
     id: int
     name: str
     description: str
+    image_id: int | None
 
 
 class DashboardSummary(BaseModel):

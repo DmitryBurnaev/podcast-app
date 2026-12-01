@@ -17,7 +17,7 @@
 </div>{% endblock %}
 
 {% block content %}
-    {% set cover_url = '/episodes/' ~ episode.id ~ '/cover/' %}
+    {% set cover_url = '/episodes/' ~ episode.id ~ '/cover/' if episode.image_id else '' %}
     <!-- Two Column Layout: Left - Episode Info (1/4), Right - Edit Form (3/4) -->
     <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
         <!-- Left Column: Episode Overview Card (1/4 width) -->

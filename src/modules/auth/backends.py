@@ -1,7 +1,7 @@
 import abc
 import uuid
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import NamedTuple
 
 from jwt import InvalidTokenError, ExpiredSignatureError
@@ -185,7 +185,7 @@ class BaseAuthBackend(abc.ABC):
                 user_id=user.id,
                 refresh_token=None,
                 is_active=True,
-                expired_at=expired_at,
+                expired_at=expired_at.replace(tzinfo=UTC),
                 created_at=now,
                 refreshed_at=now,
             )
@@ -434,16 +434,24 @@ class APIAuthBackend(BaseAuthBackend):
 class WebAuthBackend(BaseAuthBackend):
     """Cookies + JWT based authentication backend"""
 
+    def _session_cookie(self) -> str:
+        token = self.request.cookies.get(self.settings.auth.session_cookie_name)
+        if not token:
+            raise AuthMissingCredentialsError("Missing token from session cookie")
+
+        return token
+
+    def decode_session_cookie(self) -> ByTokenData:
+        """Validate signed cookie claims before a route-specific session lookup."""
+        return self._decode_jwt(self._session_cookie(), AuthTokenType.COOKIE)
+
     async def authenticate(self) -> AuthenticatedUserResult:
         """
         Authenticate the user using the session cookie.
 
         :return: the authenticated user result
         """
-        cookie_jwt = self.request.cookies.get(self.settings.auth.session_cookie_name)
-        if not cookie_jwt:
-            raise AuthMissingCredentialsError("Missing token from session cookie")
-
+        cookie_jwt = self._session_cookie()
         async with SASessionUOW() as uow:
             auth_result = await self._authenticate_user(
                 jwt_token=cookie_jwt,

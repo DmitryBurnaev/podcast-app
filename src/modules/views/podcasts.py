@@ -1,21 +1,17 @@
-import mimetypes
-from pathlib import Path
 from typing import ClassVar
 
-from litestar import get
+from litestar import Request, get
 from litestar.di import NamedDependency
 from litestar.params import FromPath
-from litestar.response import File, Template
+from litestar.response import Response, Template
 
-from src.modules.common.exceptions import NotFoundError
 from src.modules.db import SASessionUOW
-from src.modules.db.models import File as MediaFile
 from src.modules.db.models import Podcast
-from src.modules.db.repositories import EpisodeRepository, FileRepository, PodcastRepository
+from src.modules.db.repositories import EpisodeRepository, PodcastRepository
 from src.modules.common.types import OwnerScope
-from src.modules.services.cover import CoverService
 from src.modules.services.statistic import StatisticService
 from src.modules.views.base import BaseViewController
+from src.modules.views.covers import CoverController
 from src.modules.common.types import AppRequest
 from src.settings.app import AppSettings
 from src.modules.utils.common import cut_string
@@ -83,7 +79,7 @@ class PodcastsDetailsController(BaseViewController):
         )
 
 
-class PodcastCoverController(BaseViewController):
+class PodcastCoverController(CoverController):
     """Serves podcast cover image from local cache or S3, caching on first request."""
 
     cache_dir_prefix: ClassVar[str] = "podcasts"
@@ -93,27 +89,6 @@ class PodcastCoverController(BaseViewController):
     async def get_cover(
         self,
         podcast_id: FromPath[int],
-        user_scope: NamedDependency[OwnerScope],
-    ) -> File:
-        """Return podcast cover image; download from S3 or source_url and cache."""
-
-        async with SASessionUOW() as uow:
-            files = FileRepository(session=uow.session, scope=user_scope)
-            image = await files.get_cover_for(Podcast, podcast_id)
-            if image is None:
-                raise NotFoundError(f"Podcast {podcast_id} has no cover image")
-
-        cover_service = CoverService()
-        cached_path = await cover_service.get_or_download(
-            file_obj=image,
-            cache_dir_prefix=self.cache_dir_prefix,
-            cache_file_prefix=self.cache_file_prefix,
-        )
-        return self._build_cover_file_response(cached_path, image)
-
-    @staticmethod
-    def _build_cover_file_response(cached_path: Path, file_obj: MediaFile) -> File:
-        """Build File response for cover from local cache path."""
-        media_type, _ = mimetypes.guess_type(str(cached_path))
-        media_type = media_type or "application/octet-stream"
-        return File(path=cached_path, filename=file_obj.name, media_type=media_type)
+        request: Request,
+    ) -> Response:
+        return await self.cover_response(request, Podcast, podcast_id)

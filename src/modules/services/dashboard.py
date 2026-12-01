@@ -17,7 +17,7 @@ REDIS_TIMEOUT = 0.15
 async def get_dashboard_summary(scope: OwnerScope, revision: int) -> DashboardSummary:
     """Load the authenticated owner's summary for the database revision seen by auth."""
     cache = RedisClient()
-    key = f"dashboard:summary:v1:{scope.user_id}:{revision}"
+    key = f"dashboard:summary:v2:{scope.user_id}:{revision}"
     try:
         cached = await asyncio.wait_for(cache.async_get(key), timeout=REDIS_TIMEOUT)
         if cached is not None:

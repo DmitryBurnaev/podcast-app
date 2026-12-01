@@ -26,7 +26,7 @@
                 <div class="p-3 flex items-start gap-4">
                     <!-- Podcast Image/Avatar -->
                     <div class="flex-shrink-0">
-                        {{ cover_image('/podcasts/' ~ podcast.id ~ '/cover/', 'icon-18 rounded-lg') }}
+                        {{ cover_image('/podcasts/' ~ podcast.id ~ '/cover/' if podcast.image_id else '', 'icon-18 rounded-lg') }}
                     </div>
 
                     <!-- Podcast Info -->
@@ -84,7 +84,7 @@
                    class="block p-4 hover:bg-slate-700/50 transition cursor-pointer">
                     <div class="flex items-start gap-3">
                         <div class="flex-shrink-0">
-                            {{ cover_image('/episodes/' ~ episode.id ~ '/cover/', 'icon-10 rounded-lg') }}
+                            {{ cover_image('/episodes/' ~ episode.id ~ '/cover/' if episode.image_id else '', 'icon-10 rounded-lg') }}
                         </div>
 
 {#                        <div#}

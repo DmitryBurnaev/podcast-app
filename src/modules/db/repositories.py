@@ -44,6 +44,7 @@ from sqlalchemy.sql.roles import ColumnsClauseRole
 from src.modules.common.types import OwnerScope, SystemScope
 from src.modules.common.exceptions import NotFoundError
 from src.modules.db.models import BaseModel, User, UserSession, File
+from src.modules.db.models.media import MediaType
 from src.modules.db.models.users import UserAccessToken, UserIP, UserInvite
 from src.modules.db.models.podcasts import Cookie, Episode, EpisodeStatus, Podcast
 
@@ -451,15 +452,17 @@ class PodcastRepository(BaseRepository[Podcast]):
     async def dashboard_cards(self, limit: int) -> list[DashboardPodcast]:
         """Read the fields displayed on the dashboard in podcast ID order."""
         statement = (
-            select(Podcast.id, Podcast.name, Podcast.description).order_by(Podcast.id).limit(limit)
+            select(Podcast.id, Podcast.name, Podcast.description, Podcast.image_id)
+            .order_by(Podcast.id)
+            .limit(limit)
         )
         if isinstance(self.scope, OwnerScope):
             statement = statement.where(Podcast.owner_id == self.scope.user_id)
 
         rows = await self.session.execute(statement)
         return [
-            DashboardPodcast(id=podcast_id, name=name, description=description)
-            for podcast_id, name, description in rows
+            DashboardPodcast(id=podcast_id, name=name, description=description, image_id=image_id)
+            for podcast_id, name, description, image_id in rows
         ]
 
     async def all_with_aggregations(
@@ -573,7 +576,14 @@ class EpisodeRepository(BaseRepository[Episode]):
     async def recent_for_dashboard(self, limit: int) -> list[DashboardEpisode]:
         """Read recent cards without instantiating episodes or loading their relations."""
         statement = (
-            select(Episode.id, Episode.title, Episode.status, Episode.created_at, Podcast.name)
+            select(
+                Episode.id,
+                Episode.title,
+                Episode.status,
+                Episode.created_at,
+                Podcast.name,
+                Episode.image_id,
+            )
             .select_from(Episode)
             .join(Podcast, Episode.podcast_id == Podcast.id)
             .where(Podcast.owner_id == Episode.owner_id)
@@ -592,8 +602,9 @@ class EpisodeRepository(BaseRepository[Episode]):
                 created_at=created_at,
                 podcast_name=podcast_name,
                 in_progress=status in Episode.PROGRESS_STATUSES,
+                image_id=image_id,
             )
-            for episode_id, title, status, created_at, podcast_name in rows
+            for episode_id, title, status, created_at, podcast_name, image_id in rows
         ]
 
     async def all_in_progress(self) -> list[Episode]:
@@ -905,17 +916,31 @@ class FileRepository(BaseRepository[File]):
     scope_default = SystemScope.ALL
 
     async def get_cover_for(
-        self, parent: type[Episode] | type[Podcast], parent_id: int
+        self, parent: type[Episode] | type[Podcast], parent_id: int, session_id: str
     ) -> File | None:
-        """Get a cover by its owning episode or podcast without loading relationships."""
+        """Check the active session and object owner while selecting cover metadata."""
         if not isinstance(self.scope, OwnerScope):
             raise ValueError("FileRepository.get_cover_for() requires OwnerScope")
 
         statement = (
-            select(parent.id, File)
+            select(File)
             .select_from(parent)
-            .outerjoin(File, parent.image_id == File.id)
-            .where(parent.id == parent_id, parent.owner_id == self.scope.user_id)
+            .join(File, parent.image_id == File.id)
+            .join(User, User.id == parent.owner_id)
+            .join(UserSession, UserSession.user_id == User.id)
+            .where(
+                parent.id == parent_id,
+                parent.owner_id == self.scope.user_id,
+                User.is_active.is_(True),
+                UserSession.public_id == session_id,
+                UserSession.is_active.is_(True),
+                UserSession.expired_at > func.now(),
+                File.type == MediaType.IMAGE,
+                or_(
+                    and_(File.public.is_(True), File.source_url != ""),
+                    and_(File.available.is_(True), File.path != ""),
+                ),
+            )
             .options(
                 load_only(
                     File.type, File.path, File.source_url, File.public, File.hash, raiseload=True
@@ -923,11 +948,7 @@ class FileRepository(BaseRepository[File]):
                 raiseload("*"),
             )
         )
-        row = (await self.session.execute(statement)).one_or_none()
-        if row is None:
-            raise NotFoundError(f"No instance with id {parent_id} found")
-
-        return row[1]
+        return (await self.session.execute(statement)).scalar_one_or_none()
 
     async def get_total_size(self) -> int:
         """Return the total size of all file rows in bytes."""

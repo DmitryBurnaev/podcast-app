@@ -19,7 +19,7 @@ from pydantic import SecretStr
 import pytest
 from rq.exceptions import NoSuchJobError
 from rq.job import Job, JobStatus
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -33,11 +33,14 @@ from src.modules.tasks import DownloadEpisodeTask, DownloadEpisodeImageTask, Gen
 from src.modules.tasks.base import RQTask, TaskResultCode
 from src.modules.utils import common
 from src.modules.utils.common import SourceInfo, SourceMediaInfo, utcnow
+from src.settings import APP_DIR
 from src.settings.app import AppSettings, FlagsSettings
 from src.settings.db import DBSettings
 from src.tests.fakes import EnqueuedTask, FakeMediaSource, FakeRedis, FakeStorage, FakeTaskQueue
 from src.tests.helpers import create_test_schema
 from src.tests.mocks import mock_target_class
+
+COVER_FIXTURE_PATH = "fixtures/browser-cover.jpg"
 
 
 class BrowserJob(Job):
@@ -194,6 +197,10 @@ def make_browser_app() -> main.PodcastApp:
     )
     redis = FakeRedis()
     storage = BrowserStorage(service_url)
+    if os.environ.get("BROWSER_COVER_FIXTURES") == "1":
+        storage.files[COVER_FIXTURE_PATH] = (
+            APP_DIR / "static/img/episode-default.jpg"
+        ).read_bytes()
     queue = BrowserQueue(factory, redis)
     source = BrowserSource()
     # Keep the patch installers alive for the lifetime of this separate process.
@@ -265,6 +272,37 @@ def make_browser_app() -> main.PodcastApp:
                     download_automatically=False,
                 )
                 session.add(podcast)
+                await session.commit()
+
+            if COVER_FIXTURE_PATH in storage.files:
+                cover = await session.scalar(
+                    select(File)
+                    .where(File.owner_id == user.id, File.path == COVER_FIXTURE_PATH)
+                    .order_by(File.id)
+                    .limit(1)
+                )
+                if cover is None:
+                    cover = File(
+                        type=MediaType.IMAGE,
+                        owner_id=user.id,
+                        path=COVER_FIXTURE_PATH,
+                        size=len(storage.files[COVER_FIXTURE_PATH]),
+                        available=True,
+                        access_token=File.generate_token(),
+                    )
+                    session.add(cover)
+                    await session.flush()
+
+                await session.execute(
+                    update(Podcast)
+                    .where(Podcast.owner_id == user.id, Podcast.name == "Browser podcast")
+                    .values(image_id=cover.id)
+                )
+                await session.execute(
+                    update(Episode)
+                    .where(Episode.owner_id == user.id, Episode.title == "Browser episode")
+                    .values(image_id=cover.id)
+                )
                 await session.commit()
 
     async def noop() -> None:
