@@ -15,7 +15,9 @@ from src.modules.db.models import Episode, File, Podcast, User
 from src.modules.db.models.media import MediaType
 from src.modules.db.models.podcasts import EpisodeStatus
 from src.modules.db.models.podcasts import Cookie
+from src.modules.services.progress_events import ProgressStatusChanged, owner_progress_channel
 from src.modules.utils.common import SourceMediaInfo
+from src.settings.db import get_redis_settings
 from src.tests.conftest import _make_settings
 from src.tests.fakes import (
     FakeLifecycle,
@@ -502,7 +504,14 @@ class TestEpisodeCancellationAPI:
             "DownloadEpisodeTask",
             "DownloadEpisodeImageTask",
         ]
-        assert len(mocked_redis.published) == 1
+        settings = get_redis_settings()
+        published = dict(mocked_redis.published)
+        notice = ProgressStatusChanged.model_validate_json(
+            published[owner_progress_channel(settings, db_user.id)]
+        )
+        assert notice.owner_id == db_user.id and notice.episode_ids == [episode_id]
+        assert published[settings.progress_pubsub_ch] == settings.progress_pubsub_signal
+        assert settings.stop_downloading_pubsub_ch in published
         functional_session.expire_all()
         persisted = await functional_session.get(Episode, episode_id)
         assert persisted is not None and persisted.status == EpisodeStatus.CANCELING

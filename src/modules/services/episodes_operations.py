@@ -33,6 +33,7 @@ from src.modules.schemas.episodes import (
     UploadedEpisodeResponse,
 )
 from src.modules.services.episodes import EpisodeCreator
+from src.modules.services.progress_events import publish_progress_status
 from src.modules.services.task_queue import TaskQueue
 from src.modules.tasks.base import RQTask
 from src.modules.utils.processing import publish_redis_stop_downloading, reset_episode_progress
@@ -49,6 +50,10 @@ class EpisodeOperationHelpers:
             if episode is not None and episode.status == EpisodeStatus.DOWNLOADING:
                 await repository.update(episode, status=EpisodeStatus.ERROR)
                 uow.mark_for_commit()
+            else:
+                return
+
+        await publish_progress_status([(user_scope.user_id, episode_id)])
 
     @staticmethod
     async def _run_task(
@@ -165,6 +170,7 @@ class PodcastEpisodeOperations(EpisodeOperationHelpers):
             download_queued = False
             try:
                 if podcast.download_automatically:
+                    await publish_progress_status([(user_scope.user_id, episode.id)])
                     await self._run_task(queue, tasks.DownloadEpisodeTask, episode_id=episode.id)
                     download_queued = True
                 await self._run_task(queue, tasks.DownloadEpisodeImageTask, episode_id=episode.id)
@@ -271,6 +277,7 @@ class PodcastEpisodeOperations(EpisodeOperationHelpers):
                 uow.mark_for_commit()
 
         if created:
+            await publish_progress_status([(user_scope.user_id, episode.id)])
             await self._run_task(
                 queue,
                 tasks.UploadedEpisodeTask,
@@ -413,6 +420,7 @@ class EpisodeOperations(EpisodeOperationHelpers):
             await reset_episode_progress(episode)
             uow.mark_for_commit()
 
+        await publish_progress_status([(user_scope.user_id, episode.id)])
         try:
             await self._run_task(queue, task_class, episode_id=episode.id)
         except Exception as exc:
@@ -441,6 +449,7 @@ class EpisodeOperations(EpisodeOperationHelpers):
             await uow.flush()
             uow.mark_for_commit()
 
+        await publish_progress_status([(user_scope.user_id, episode.id)])
         try:
             tasks.DownloadEpisodeTask.cancel_task(episode_id=episode.id)
             tasks.DownloadEpisodeImageTask.cancel_task(episode_id=episode.id)
@@ -452,6 +461,7 @@ class EpisodeOperations(EpisodeOperationHelpers):
                 if current is not None and current.status == EpisodeStatus.CANCELING:
                     await repository.update(current, status=EpisodeStatus.DOWNLOADING)
                     uow.mark_for_commit()
+            await publish_progress_status([(user_scope.user_id, episode.id)])
             raise APIError(
                 message="Unable to request cancellation. Please try again.", status_code=503
             ) from exc

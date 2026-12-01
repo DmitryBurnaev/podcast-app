@@ -26,17 +26,17 @@ def _episode_with_audio(**kwargs) -> Episode:
 
 
 class TestDownloadEpisodeTaskRun:
-    async def test_run__user_cancel__resets_episode_and_publishes_signal(
+    async def test_run__user_cancel__defers_the_status_signal_until_commit(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         task = DownloadEpisodeTask(db_session=MockSession())
-        update_by_ids = AsyncMock()
+        update_status = AsyncMock(return_value={(7, 5)})
         publish = AsyncMock()
         monkeypatch.setattr("src.modules.tasks.download.StorageS3", MockStorageS3)
         monkeypatch.setattr(
             "src.modules.tasks.download.EpisodeRepository",
-            Mock(return_value=SimpleNamespace(update_by_ids=update_by_ids)),
+            Mock(return_value=SimpleNamespace(update_progress_status=update_status)),
         )
         monkeypatch.setattr(
             "src.modules.tasks.download.FileRepository",
@@ -44,43 +44,37 @@ class TestDownloadEpisodeTaskRun:
         )
         monkeypatch.setattr(task, "perform_run", AsyncMock(side_effect=UserCancellationError()))
         monkeypatch.setattr(
-            "src.modules.tasks.download.RedisClient",
-            Mock(return_value=SimpleNamespace(async_publish=publish)),
+            "src.modules.tasks.download.publish_progress_status",
+            publish,
         )
 
         result = await task.run(episode_id=5)
 
         assert result == TaskResultCode.CANCEL
-        update_by_ids.assert_awaited_once_with([5], {"status": EpisodeStatus.NEW})
-        publish.assert_awaited_once_with(
-            channel=task.settings.redis.progress_pubsub_ch,
-            message=task.settings.redis.progress_pubsub_signal,
-        )
+        update_status.assert_awaited_once_with({"id": 5}, status=EpisodeStatus.NEW)
+        publish.assert_not_awaited()
+        await task.after_commit()
+        publish.assert_awaited_once_with({(7, 5)}, task.settings.redis)
 
     async def test_run__unexpected_error__marks_episode_error(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         task = DownloadEpisodeTask(db_session=MockSession())
-        update_by_ids = AsyncMock()
+        update_status = AsyncMock(return_value={(7, 5)})
         monkeypatch.setattr("src.modules.tasks.download.StorageS3", MockStorageS3)
         monkeypatch.setattr(
             "src.modules.tasks.download.EpisodeRepository",
-            Mock(return_value=SimpleNamespace(update_by_ids=update_by_ids)),
+            Mock(return_value=SimpleNamespace(update_progress_status=update_status)),
         )
         monkeypatch.setattr(
             "src.modules.tasks.download.FileRepository",
             Mock(return_value=SimpleNamespace()),
         )
         monkeypatch.setattr(task, "perform_run", AsyncMock(side_effect=RuntimeError("boom")))
-        monkeypatch.setattr(
-            "src.modules.tasks.download.RedisClient",
-            Mock(return_value=SimpleNamespace(async_publish=AsyncMock())),
-        )
-
         result = await task.run(episode_id=5)
 
         assert result == TaskResultCode.ERROR
-        update_by_ids.assert_awaited_once_with([5], {"status": EpisodeStatus.ERROR})
+        update_status.assert_awaited_once_with({"id": 5}, status=EpisodeStatus.ERROR)
 
 
 class TestDownloadEpisodeTaskSteps:
@@ -100,7 +94,8 @@ class TestDownloadEpisodeTaskSteps:
         task.storage.get_file_size.assert_awaited_once_with(dst_path=episode.audio.path)
         task._update_episodes.assert_awaited_once_with(
             episode,
-            update_data={"status": EpisodeStatus.PUBLISHED, "published_at": episode.created_at},
+            status=EpisodeStatus.PUBLISHED,
+            published_at=episode.created_at,
         )
         task._update_files.assert_awaited_once_with(
             episode,
@@ -156,7 +151,7 @@ class TestDownloadEpisodeTaskSteps:
             await task._download_episode(episode)
 
         assert exc.value.code == TaskResultCode.ERROR
-        task._update_episodes.assert_awaited_once_with(episode, {"status": EpisodeStatus.ERROR})
+        task._update_episodes.assert_awaited_once_with(episode, status=EpisodeStatus.ERROR)
         task._update_files.assert_awaited_once_with(episode, {"available": False})
 
     async def test_process_file__youtube__sets_metadata(
@@ -224,7 +219,7 @@ class TestDownloadEpisodeTaskSteps:
             await task._upload_file(episode, tmp_path / "episode.mp3")
 
         assert exc.value.code == TaskResultCode.ERROR
-        task._update_episodes.assert_awaited_once_with(episode, {"status": EpisodeStatus.ERROR})
+        task._update_episodes.assert_awaited_once_with(episode, status=EpisodeStatus.ERROR)
         task._update_files.assert_not_awaited()
 
     async def test_update_all_rss__regenerates_sorted_podcast_ids(

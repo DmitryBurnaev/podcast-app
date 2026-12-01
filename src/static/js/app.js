@@ -112,9 +112,22 @@
         else bar.value = Math.max(0, Math.min(100, percentage));
     }
 
-    function connectProgressStream(episodeId = null) {
-        if (!window.EventSource) return;
+    function closeProgressStream() {
         progressSource?.close();
+        progressSource = null;
+    }
+
+    function resumeProgressStream() {
+        const detailId = detailEpisodeId();
+        if (detailId || document.querySelector('[data-episode-card], #episode-rows, #addEpisodeModal')) {
+            const createdId = Number(byId('episode-creation-progress')?.dataset.episodeId);
+            connectProgressStream(detailId || createdId || null);
+        }
+    }
+
+    function connectProgressStream(episodeId = null) {
+        closeProgressStream();
+        if (!window.EventSource || document.hidden || authExpired) return;
         const url = '/episodes/progress/events/' + (episodeId ? `?episode_id=${episodeId}` : '');
         const source = new EventSource(url);
         progressSource = source;
@@ -157,7 +170,13 @@
                     setCreatedEpisodeDownload(status.dataset.status, label, match ? Number(match[1]) : null);
                 }
                 document.querySelectorAll('[data-episode-card]').forEach(card => {
-                    if (card.dataset.id === status.dataset.episodeId) card.dataset.status = status.dataset.status;
+                    if (card.dataset.id !== status.dataset.episodeId) return;
+                    card.dataset.status = status.dataset.status;
+                    const inlineProgress = card.querySelector('[data-progress]');
+                    const updatedProgress = status.querySelector('[data-progress]');
+                    if (inlineProgress && updatedProgress && !inlineProgress.closest('[data-live-status]')) {
+                        inlineProgress.replaceWith(updatedProgress.cloneNode(true));
+                    }
                 });
             });
             window.htmx.swap(byId('sse-sink'), event.data, {swapStyle: 'innerHTML'});
@@ -288,6 +307,7 @@
         notificationTimers.set(notification, setTimeout(() => dismissNotification(notification), 10000));
         if (error?.status === 401) {
             authExpired = true;
+            closeProgressStream();
             const login = document.createElement('a');
             login.href = '/login';
             login.textContent = 'Sign in';
@@ -1088,7 +1108,7 @@
                 feedback(form, error.message, 'error', error);
             }
         });
-        if (window.EventSource && (detailEpisodeId() || document.querySelector('[data-episode-card], #episode-rows, #addEpisodeModal'))) connectProgressStream(detailEpisodeId());
+        resumeProgressStream();
         function setSwipeOpen(card, open) {
             card.classList.toggle('swipe-open', open);
             const remove = card.querySelector('.mobile-swipe-delete');
@@ -1206,11 +1226,21 @@
             }
         });
         document.addEventListener('visibilitychange', () => {
-            if (document.hidden) clearTimeout(pollTimer); else wakePoll();
+            if (document.hidden) {
+                closeProgressStream();
+                clearTimeout(pollTimer);
+            } else {
+                resumeProgressStream();
+                wakePoll();
+            }
         });
         window.addEventListener('popstate', () => refreshAfterSuccess());
+        window.addEventListener('pagehide', closeProgressStream);
         window.addEventListener('pageshow', event => {
-            if (event.persisted) stopNavigationFeedback();
+            if (event.persisted) {
+                stopNavigationFeedback();
+                resumeProgressStream();
+            }
         });
         initPlayer();
         syncFilterForm();

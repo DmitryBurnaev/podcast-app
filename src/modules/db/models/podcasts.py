@@ -306,14 +306,18 @@ class Episode(BaseModel):
     @cached_property
     def audio_filename(self) -> str:
         """Return a stable audio filename for RSS and storage usage."""
-        app_settings = get_app_settings()
-        filename = self.audio.name if self.audio else ""
-        if not filename or (self.audio and "tmp" in self.audio.path):
+        return self.audio_filename_for(self.source_id, self.audio.path if self.audio else None)
+
+    @staticmethod
+    def audio_filename_for(source_id: str, audio_path: str | None) -> str:
+        filename = os.path.basename(audio_path or "")
+        if not filename or (audio_path and "tmp" in audio_path):
+            app_settings = get_app_settings()
             # Existing RSS and storage filenames depend on this non-security digest.
             # nosemgrep: insecure-hash-algorithm-md5
-            suffix = md5(f"{self.source_id}-{app_settings.filename_salt}".encode()).hexdigest()
+            suffix = md5(f"{source_id}-{app_settings.filename_salt}".encode()).hexdigest()
             _, ext = os.path.splitext(filename)
-            filename = f"{self.source_id}_{suffix}{ext or '.mp3'}"
+            filename = f"{source_id}_{suffix}{ext or '.mp3'}"
 
         return filename
 

@@ -47,6 +47,7 @@ from src.modules.db.models import BaseModel, User, UserSession, File
 from src.modules.db.models.media import MediaType
 from src.modules.db.models.users import UserAccessToken, UserIP, UserInvite
 from src.modules.db.models.podcasts import Cookie, Episode, EpisodeStatus, Podcast
+from src.modules.schemas.progress import StreamEpisode
 
 __all__ = (
     "UserRepository",
@@ -573,6 +574,27 @@ class EpisodeRepository(BaseRepository[Episode]):
     model = Episode
     scope_field = "owner_id"
 
+    async def update_progress_status(
+        self,
+        filters: dict[str, FilterT],
+        *,
+        status: EpisodeStatus,
+        published_at: datetime | None = None,
+    ) -> set[tuple[int, int]]:
+        """Update worker state and capture the IDs to publish after commit."""
+        values: dict[str, EpisodeStatus | datetime] = {"status": status}
+        if published_at is not None:
+            values["published_at"] = published_at
+
+        statement = (
+            update(Episode)
+            .where(self._filter_criteria(self._apply_scope_filters(filters)))
+            .values(**values)
+            .returning(Episode.owner_id, Episode.id)
+        )
+        result = await self.session.execute(statement)
+        return {(owner_id, episode_id) for owner_id, episode_id in result}
+
     async def recent_for_dashboard(self, limit: int) -> list[DashboardEpisode]:
         """Read recent cards without instantiating episodes or loading their relations."""
         statement = (
@@ -614,6 +636,38 @@ class EpisodeRepository(BaseRepository[Episode]):
 
         result: ScalarResult[Episode] = await self.session.scalars(statement)
         return list(result.all())
+
+    async def stream_episodes(
+        self, episode_ids: Collection[int], *, include_active: bool
+    ) -> list[StreamEpisode]:
+        """Load only the fields needed to maintain an owned progress stream."""
+        requested: ColumnElement[bool] = Episode.id.in_(episode_ids)
+        if include_active:
+            requested = or_(requested, Episode.status.in_(Episode.PROGRESS_STATUSES))
+
+        statement = (
+            select(Episode.id, Episode.status, Episode.source_id, File.path)
+            .select_from(Episode)
+            .outerjoin(File, File.id == Episode.audio_id)
+            .where(requested)
+            .order_by(Episode.id)
+        )
+        if isinstance(self.scope, OwnerScope):
+            statement = statement.where(Episode.owner_id == self.scope.user_id)
+
+        rows = await self.session.execute(statement)
+        return [
+            StreamEpisode(
+                id=episode_id,
+                status=status,
+                download_key=(
+                    Episode.audio_filename_for(source_id, path).partition(".")[0]
+                    if status in Episode.PROGRESS_STATUSES
+                    else None
+                ),
+            )
+            for episode_id, status, source_id, path in rows
+        ]
 
     async def count_by_status(self) -> dict[EpisodeStatus, int]:
         """Return episode totals for every status, including statuses with no rows."""
