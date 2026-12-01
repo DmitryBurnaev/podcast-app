@@ -3,6 +3,7 @@ from typing import Any
 import urllib.parse
 
 from sqlalchemy import Select
+from sqlalchemy.ext.asyncio import async_object_session
 from sqladmin import action
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
@@ -20,6 +21,7 @@ from src.modules.db.models import File
 from src.modules.db.repositories import FileRepository
 from src.modules.common.types import SystemScope
 from src.modules.admin.views.base import BaseModelView
+from src.modules.services.dashboard import invalidate_dashboard
 from src.modules.services.storage import (
     FileCleanupBatchResult,
     FileCleanupStatus,
@@ -276,8 +278,15 @@ class MediaFileAdminView(BaseModelView, model=File):
             register_error_alert("File deletion failed", details, request=request)
             raise RuntimeError(details)
 
+        session = async_object_session(model)
+        if session is not None:
+            request.state.dashboard_file_owners = await FileRepository(
+                session, scope=SystemScope.ALL
+            ).dashboard_owner_ids_for_file(model.id)
+
     async def after_model_delete(self, model: File, request: Request) -> None:
         """Show a success notification only after the database commit completes."""
+        await invalidate_dashboard(*getattr(request.state, "dashboard_file_owners", ()))
         register_success_alert(
             "File deleted",
             f"File #{model.id} was deleted after external storage cleanup.",

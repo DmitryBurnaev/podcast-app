@@ -139,6 +139,7 @@ class FakeRedis(BaseMock):
         "set",
         "publish",
         "async_get",
+        "async_delete",
         "async_get_many",
         "async_set",
         "async_publish",
@@ -150,6 +151,7 @@ class FakeRedis(BaseMock):
         super().__init__()
         self.content = dict(content or {})
         self.set_calls: list[tuple[str, Any, int]] = []
+        self.deleted_keys: list[str] = []
         self.published: list[tuple[str, str]] = []
         self.error = error
 
@@ -172,6 +174,12 @@ class FakeRedis(BaseMock):
 
     async def async_get(self, key: str) -> Any:
         return self.get(key)
+
+    async def async_delete(self, *keys: str) -> None:
+        self._raise_if_configured()
+        for key in keys:
+            self.deleted_keys.append(key)
+            self.content.pop(key, None)
 
     async def async_get_many(self, keys: Iterable[str], pkey: str) -> dict[str, Any]:
         self._raise_if_configured()

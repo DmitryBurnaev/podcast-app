@@ -24,7 +24,7 @@ class TestIndexController:
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        request = SimpleNamespace(user=SimpleNamespace(id=1, dashboard_revision=9))
+        request = SimpleNamespace(user=SimpleNamespace(id=1))
         template = object()
         podcasts = [
             DashboardPodcast(id=1, name="Podcast", description="Description", image_id=None)
@@ -47,7 +47,7 @@ class TestIndexController:
         result = await _get(controller, request, OwnerScope(user_id=1))
 
         assert result is template
-        get_summary.assert_awaited_once_with(OwnerScope(user_id=1), 9)
+        get_summary.assert_awaited_once_with(OwnerScope(user_id=1))
         episode_repository.recent_for_dashboard.assert_awaited_once_with(limit=7)
         controller.get_response_template.assert_called_once_with(
             template_name="index.html",

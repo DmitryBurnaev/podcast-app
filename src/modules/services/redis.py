@@ -116,6 +116,10 @@ class RedisClient:
         logger.debug("AsyncRedis > Getting value by key %s", key)
         return json.loads(await self.async_redis.get(key) or "null")
 
+    async def async_delete(self, *keys: str) -> None:
+        """Delete cache keys in one Redis command."""
+        await self.async_redis.delete(*keys)
+
     async def async_publish(self, channel: str, message: str) -> None:
         """Publish a message to a Redis channel asynchronously."""
         logger.debug("AsyncRedis > Publishing message %s to channel %s ", message, channel)

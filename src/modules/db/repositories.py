@@ -969,6 +969,25 @@ class FileRepository(BaseRepository[File]):
     scope_field = "owner_id"
     scope_default = SystemScope.ALL
 
+    async def audio_owner_ids_for_source(self, source_url: str) -> set[int]:
+        """Find owners whose episode totals use the source's audio rows."""
+        statement = (
+            select(Episode.owner_id)
+            .join(File, Episode.audio_id == File.id)
+            .where(File.source_url == source_url)
+            .distinct()
+        )
+        return set(await self.session.scalars(statement))
+
+    async def dashboard_owner_ids_for_file(self, file_id: int) -> set[int]:
+        """Find owners whose summary refers to this audio or podcast cover."""
+        statement = (
+            select(Episode.owner_id)
+            .where(Episode.audio_id == file_id)
+            .union(select(Podcast.owner_id).where(Podcast.image_id == file_id))
+        )
+        return set(await self.session.scalars(statement))
+
     async def get_cover_for(
         self, parent: type[Episode] | type[Podcast], parent_id: int, session_id: str
     ) -> File | None:

@@ -33,6 +33,7 @@ from src.modules.schemas.podcasts import (
     PodcastUpdateRequest,
 )
 from src.modules.schemas.statistics import PodcastStatistics
+from src.modules.services.dashboard import invalidate_dashboard
 from src.modules.services.redis import RedisClient
 from src.modules.services.storage import StorageS3
 from src.modules.services.task_queue import TaskQueue
@@ -114,6 +115,7 @@ class PodcastOperations:
             await uow.flush()
             uow.mark_for_commit()
 
+        await invalidate_dashboard(user_scope.user_id)
         logger.info("[API] Created podcast #%i | user #%i", podcast.id, current_user.id)
         return PodcastResponse(
             id=podcast.id,
@@ -213,6 +215,9 @@ class PodcastOperations:
         if not updated_podcast:
             raise NotFoundAPIError(details=f"Podcast with id {podcast_id} not found")
 
+        if update_data:
+            await invalidate_dashboard(user_scope.user_id)
+
         logger.info("[API] Updated podcast #%i | user #%i", podcast_id, current_user.id)
         return PodcastResponse.model_validate(updated_podcast)
 
@@ -248,6 +253,7 @@ class PodcastOperations:
             await podcast_repository.delete(podcast)
             uow.mark_for_commit()
 
+        await invalidate_dashboard(user_scope.user_id)
         logger.info("[API] Deleted podcast #%i | user #%i", podcast_id, user_scope.user_id)
 
     async def upload_image(
@@ -286,6 +292,7 @@ class PodcastOperations:
         if not updated_podcast:
             raise NotFoundAPIError(details=f"Podcast with id {podcast_id} not found")
 
+        await invalidate_dashboard(user_scope.user_id)
         logger.info("[API] Uploaded image for podcast #%i | %s", podcast_id, user_scope)
         return PodcastResponse.model_validate(updated_podcast)
 

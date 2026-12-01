@@ -1,14 +1,9 @@
 from contextlib import asynccontextmanager
-from importlib import import_module
 from typing import Any
 
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from httpx import Response
-from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_sessionmaker, AsyncSession
 
-from src.modules.db.models import BaseModel
 from src.modules.schemas.errors import ErrorCode
 
 DEFAULT_MESSAGES: dict[ErrorCode, str] = {
@@ -18,13 +13,6 @@ DEFAULT_MESSAGES: dict[ErrorCode, str] = {
     ErrorCode.NOT_FOUND: "Requested object was not found.",
     ErrorCode.CONFLICT: "Conflict detected.",
 }
-
-
-def create_test_schema(connection: Connection) -> None:
-    """Provision ORM tables and the dashboard triggers used by production."""
-    BaseModel.metadata.create_all(connection)
-    migration = import_module("src.migrations.versions.0025_dashboard_revision")
-    migration.create_dashboard_revision_triggers(Operations(MigrationContext.configure(connection)))
 
 
 def assert_error_response(
