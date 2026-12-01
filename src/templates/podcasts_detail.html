@@ -18,7 +18,7 @@
     <!-- Two Column Layout: Left - Podcast Info (1/4), Right - Edit Form (3/4) -->
     <div class="grid grid-cols-1 lg:grid-cols-4 gap-6 mb-6">
 {% block refresh_podcast_summary %}
-    {% set cover_url = '/podcasts/' ~ podcast.id ~ '/cover/' %}
+    {% set cover_url = '/podcasts/' ~ podcast.id ~ '/cover/' if podcast.image_id else '' %}
 <div data-refresh-region="podcast-summary" class="lg:col-span-1">
         <!-- Left Column: Podcast Overview Card (1/4 width) -->
         <div class="podcast-summary-card lg:col-span-1 bg-slate-800 rounded-lg border border-slate-700 overflow-hidden relative flex flex-col h-full">

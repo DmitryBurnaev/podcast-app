@@ -5,7 +5,7 @@
     <div class="episode-card-swipe-content p-3 flex items-start gap-4">
         <!-- Episode Image/Icon -->
         <div class="flex-shrink-0">
-            {{ cover_image('/episodes/' ~ episode.id ~ '/cover/', 'icon-18 rounded-lg') }}
+            {{ cover_image('/episodes/' ~ episode.id ~ '/cover/' if episode.image_id else '', 'icon-18 rounded-lg') }}
         </div>
 
         <!-- Episode Info -->

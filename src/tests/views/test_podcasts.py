@@ -1,21 +1,15 @@
-from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, create_autospec
+from unittest.mock import AsyncMock, Mock
 
 import pytest
-from litestar.response import File
 
-from src.modules.db.models import Podcast
-from src.modules.db.models.media import MediaType
-from src.modules.db.repositories import FileRepository
 from src.modules.views.podcasts import (
-    PodcastCoverController,
     PodcastsController,
     PodcastsDetailsController,
 )
 from src.modules.common.exceptions import NotFoundError
 from src.modules.common.types import OwnerScope
-from src.tests.factories import make_file, make_podcast
+from src.tests.factories import make_podcast
 from src.tests.mocks import MockUOW
 from src.settings.app import AppSettings
 
@@ -38,12 +32,6 @@ async def _get_podcast_detail(
     return await PodcastsDetailsController.get_detail.fn(
         controller, podcast_id, request, OwnerScope(user_id=request.user.id), AppSettings()
     )
-
-
-async def _get_podcast_cover(
-    controller: PodcastCoverController, podcast_id: int, user_scope: OwnerScope
-) -> File:
-    return await PodcastCoverController.get_cover.fn(controller, podcast_id, user_scope)
 
 
 class TestPodcastsController:
@@ -149,72 +137,3 @@ class TestPodcastsDetailsController:
                 1,
                 SimpleNamespace(user=SimpleNamespace(id=1)),
             )
-
-
-class TestPodcastCoverController:
-    async def test_get_cover__returns_cached_file(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: Path,
-    ) -> None:
-        image = make_file(type=MediaType.IMAGE, path="images/cover.jpg")
-        cached_path = tmp_path / "cover.jpg"
-        repository = create_autospec(FileRepository, instance=True, spec_set=True)
-        repository.get_cover_for.return_value = image
-        cover_service = SimpleNamespace(get_or_download=AsyncMock(return_value=cached_path))
-        monkeypatch.setattr("src.modules.views.podcasts.SASessionUOW", lambda: MockUOW())
-        monkeypatch.setattr(
-            "src.modules.views.podcasts.FileRepository",
-            Mock(return_value=repository),
-        )
-        monkeypatch.setattr(
-            "src.modules.views.podcasts.CoverService",
-            Mock(return_value=cover_service),
-        )
-
-        result = await _get_podcast_cover(
-            _controller(PodcastCoverController), 1, OwnerScope(user_id=1)
-        )
-
-        assert isinstance(result, File)
-        assert result.file_path == cached_path
-        assert result.filename == "cover.jpg"
-        assert result.media_type == "image/jpeg"
-        repository.get_cover_for.assert_awaited_once_with(Podcast, 1)
-        cover_service.get_or_download.assert_awaited_once_with(
-            file_obj=image,
-            cache_dir_prefix="podcasts",
-            cache_file_prefix="podcast_cover",
-        )
-
-    @pytest.mark.parametrize("missing_podcast", [True, False])
-    async def test_get_cover__podcast_or_image_missing__fail(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        missing_podcast: bool,
-    ) -> None:
-        repository = create_autospec(FileRepository, instance=True, spec_set=True)
-        repository.get_cover_for.return_value = None
-        if missing_podcast:
-            repository.get_cover_for.side_effect = NotFoundError("Podcast not found")
-        monkeypatch.setattr("src.modules.views.podcasts.SASessionUOW", lambda: MockUOW())
-        monkeypatch.setattr(
-            "src.modules.views.podcasts.FileRepository",
-            Mock(return_value=repository),
-        )
-
-        with pytest.raises(NotFoundError):
-            await _get_podcast_cover(_controller(PodcastCoverController), 1, OwnerScope(user_id=1))
-
-    def test_build_cover_file_response__unknown_extension__uses_octet_stream(
-        self,
-    ) -> None:
-        file_obj = make_file(type=MediaType.IMAGE, path="images/cover.unknown")
-
-        result = PodcastCoverController._build_cover_file_response(
-            Path("/tmp/cover.unknown"),
-            file_obj,
-        )
-
-        assert result.filename == "cover.unknown"
-        assert result.media_type == "application/octet-stream"

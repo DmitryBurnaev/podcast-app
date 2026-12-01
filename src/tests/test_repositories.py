@@ -4,7 +4,6 @@ import pytest
 from sqlalchemy.engine import Result
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.modules.common.exceptions import NotFoundError
 from src.modules.common.types import OwnerScope
 from src.modules.db.models import Episode, Podcast
 from src.modules.db.repositories import FileRepository
@@ -19,10 +18,10 @@ class TestFileRepository:
         media_file = make_file(id=7)
         session = create_autospec(AsyncSession, instance=True, spec_set=True)
         result = create_autospec(Result, instance=True, spec_set=True)
-        result.one_or_none.return_value = (42, media_file)
+        result.scalar_one_or_none.return_value = media_file
         session.execute.return_value = result
 
-        found = await FileRepository(session, scope=OwnerScope(3)).get_cover_for(parent, 42)
+        found = await FileRepository(session, scope=OwnerScope(3)).get_cover_for(parent, 42, "sid")
 
         assert found is media_file
         session.execute.assert_awaited_once()
@@ -30,7 +29,6 @@ class TestFileRepository:
         sql = str(statement.compile(compile_kwargs={"literal_binds": True}))
         columns = sql.partition("\nFROM ")[0].removeprefix("SELECT ").split(", ")
         assert {column.partition(" AS ")[0].strip() for column in columns} == {
-            f"{parent.__tablename__}.id",
             "media_files.id",
             "media_files.type",
             "media_files.path",
@@ -38,28 +36,21 @@ class TestFileRepository:
             "media_files.public",
             "media_files.hash",
         }
-        assert (
-            f"LEFT OUTER JOIN media_files ON {parent.__tablename__}.image_id = media_files.id"
-            in sql
-        )
+        assert f"JOIN media_files ON {parent.__tablename__}.image_id = media_files.id" in sql
         assert f"WHERE {parent.__tablename__}.id = 42" in sql
         assert f"AND {parent.__tablename__}.owner_id = 3" in sql
+        assert "JOIN auth_sessions ON auth_sessions.user_id = auth_users.id" in sql
+        assert "auth_sessions.public_id = 'sid'" in sql
+        assert "auth_sessions.expired_at > now()" in sql
 
-    @pytest.mark.parametrize("row", [None, (42, None)])
-    async def test_get_cover_for__distinguishes_missing_parent_from_missing_cover(
-        self, row: tuple[int, None] | None
-    ) -> None:
+    async def test_get_cover_for__returns_none_when_no_authorized_cover_exists(self) -> None:
         session = create_autospec(AsyncSession, instance=True, spec_set=True)
         result = create_autospec(Result, instance=True, spec_set=True)
-        result.one_or_none.return_value = row
+        result.scalar_one_or_none.return_value = None
         session.execute.return_value = result
         repository = FileRepository(session, scope=OwnerScope(3))
 
-        if row is None:
-            with pytest.raises(NotFoundError, match="No instance with id 42 found"):
-                await repository.get_cover_for(Episode, 42)
-        else:
-            assert await repository.get_cover_for(Episode, 42) is None
+        assert await repository.get_cover_for(Episode, 42, "sid") is None
 
     async def test_first_with_episodes__returns_eager_loaded_file(self) -> None:
         media_file = make_file(id=7)

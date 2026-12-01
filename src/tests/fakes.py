@@ -105,7 +105,11 @@ class FakeStorage(BaseMock):
         self._raise_if_configured()
         source, destination = str(src_path), str(dst_path)
         self.downloads.append(StoredFile(source=source, destination=destination))
-        return destination if source in self.files else None
+        if source not in self.files:
+            return None
+
+        Path(destination).write_bytes(self.files[source])
+        return destination
 
     async def copy_file(self, src_path: str, dst_path: str) -> str | None:
         self._raise_if_configured()

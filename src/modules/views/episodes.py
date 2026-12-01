@@ -1,7 +1,5 @@
 import logging
-import mimetypes
 from decimal import Decimal, InvalidOperation
-from pathlib import Path
 from typing import ClassVar, TypedDict, cast
 
 from litestar import Request, get, post
@@ -9,24 +7,22 @@ from litestar import get as route_get
 from litestar.di import NamedDependency
 from litestar.exceptions import HTTPException, NotFoundException
 from litestar.params import FromPath, FromQuery
-from litestar.response import File, Template
+from litestar.response import Response, Template
 from litestar.status_codes import HTTP_201_CREATED
 from pydantic import ValidationError
 
 from src.modules.common.constants import EpisodeStatus
-from src.modules.common.exceptions import NotFoundError
 from src.modules.common.types import AppRequest, OwnerScope
 from src.modules.db import SASessionUOW
 from src.modules.db.models import Episode
-from src.modules.db.models import File as MediaFile
-from src.modules.db.repositories import EpisodeRepository, FileRepository, PodcastRepository
+from src.modules.db.repositories import EpisodeRepository, PodcastRepository
 from src.modules.schemas.episodes import EpisodeCreateNestedSchema, EpisodeCreateSchema
-from src.modules.services.cover import CoverService
 from src.modules.services.episodes_operations import PodcastEpisodeOperations
 from src.modules.services.task_queue import TaskQueueApp
 from src.modules.utils.common import cut_string
 from src.modules.views.base import BaseViewController
-from src.settings.app import AppSettings, get_app_settings
+from src.modules.views.covers import CoverController
+from src.settings.app import AppSettings
 
 logger = logging.getLogger(__name__)
 
@@ -231,7 +227,7 @@ class EpisodeCreateFragmentController(BaseViewController):
         )
 
 
-class EpisodeCoverController(BaseViewController):
+class EpisodeCoverController(CoverController):
     cache_dir_prefix: ClassVar[str] = "episodes"
     cache_file_prefix: ClassVar[str] = "episode_cover"
 
@@ -239,37 +235,9 @@ class EpisodeCoverController(BaseViewController):
     async def get_cover(
         self,
         episode_id: FromPath[int],
-        user_scope: NamedDependency[OwnerScope],
-    ) -> File:
-        """Return episode cover image; download from S3 or source_url and cache."""
-        async with SASessionUOW() as uow:
-            files = FileRepository(session=uow.session, scope=user_scope)
-            try:
-                image = await files.get_cover_for(Episode, episode_id)
-            except NotFoundError as exc:
-                raise NotFoundException(f"Episode with id {episode_id} not found") from exc
-
-            if image is None:
-                raise NotFoundException(f"Episode {episode_id} has no cover image")
-
-        try:
-            cached_path = await CoverService().get_or_download(
-                file_obj=image,
-                cache_dir_prefix=self.cache_dir_prefix,
-                cache_file_prefix=self.cache_file_prefix,
-            )
-        except NotFoundException:
-            settings = get_app_settings()
-            cached_path = settings.app_dir / "static" / "img" / "episode-default.jpg"
-
-        return self._build_cover_file_response(cached_path, image)
-
-    @staticmethod
-    def _build_cover_file_response(cached_path: Path, file_obj: MediaFile) -> File:
-        """Build File response for cover from local cache path."""
-        media_type, _ = mimetypes.guess_type(str(cached_path))
-        media_type = media_type or "application/octet-stream"
-        return File(path=cached_path, filename=file_obj.name, media_type=media_type)
+        request: Request,
+    ) -> Response:
+        return await self.cover_response(request, Episode, episode_id)
 
 
 class EpisodeFilters(TypedDict, total=False):

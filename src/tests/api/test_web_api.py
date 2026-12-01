@@ -3,7 +3,8 @@
 import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, timedelta
+from pathlib import Path
 from unittest.mock import create_autospec
 from uuid import uuid4
 
@@ -70,7 +71,9 @@ async def browser_session(
     )
     bearer, _ = encode_jwt(TokenPayload(db_user.id, session_id), settings, expires_in=3600)
     functional_session.add(
-        UserSession(public_id=session_id, user_id=db_user.id, expired_at=expires_at)
+        UserSession(
+            public_id=session_id, user_id=db_user.id, expired_at=expires_at.replace(tzinfo=UTC)
+        )
     )
     await functional_session.commit()
     mocked_media_source.media_info[SOURCE_URL] = (
@@ -263,6 +266,7 @@ class TestBrowserDashboard:
         assert foreign_episode.title not in response.text
         assert episodes[0].title not in response.text
         assert response.text.count("data-episode-card") == 7
+        assert "/cover/" not in response.text
         positions = [response.text.index(episode.title) for episode in reversed(episodes[1:])]
         assert positions == sorted(positions)
         assert 'data-status="DOWNLOADING"' in response.text
@@ -352,6 +356,139 @@ class TestBrowserDashboard:
         ]
         assert podcast_name not in client.get("/").text
         assert mocked_redis.set_calls[-1][0] != initial_key
+
+
+class TestBrowserCovers:
+    @pytest.mark.parametrize("kind", ["podcasts", "episodes"])
+    async def test_covers_are_private_on_the_cold_and_warm_paths(
+        self,
+        kind: str,
+        browser_session: BrowserSession,
+        functional_session: AsyncSession,
+        functional_engine: AsyncEngine,
+        db_user: User,
+        db_podcast: Podcast,
+        mocked_storage: FakeStorage,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        browser_session.settings.media_cache_dir = tmp_path
+        monkeypatch.setattr(
+            "src.modules.services.cover.get_app_settings", lambda: browser_session.settings
+        )
+        cover = File(
+            type=MediaType.IMAGE,
+            owner_id=db_user.id,
+            path="fixtures/cover.jpg",
+            available=True,
+            access_token=File.generate_token(),
+        )
+        mocked_storage.files[cover.path] = b"cover bytes"
+        parent = (
+            db_podcast
+            if kind == "podcasts"
+            else await add_episode(functional_session, db_user, db_podcast)
+        )
+        parent.image = cover
+        await functional_session.commit()
+        url = f"/{kind}/{parent.id}/cover/"
+        client = browser_session.client
+        select_count = 0
+
+        def capture_select(
+            _connection: object,
+            _cursor: object,
+            statement: str,
+            *_args: object,
+        ) -> None:
+            nonlocal select_count
+            if statement.lstrip().upper().startswith("SELECT"):
+                select_count += 1
+
+        event.listen(functional_engine.sync_engine, "before_cursor_execute", capture_select)
+        try:
+            cold = client.get(url)
+            cold_count = select_count
+            select_count = 0
+            warm = client.get(url)
+        finally:
+            event.remove(functional_engine.sync_engine, "before_cursor_execute", capture_select)
+
+        assert cold_count == select_count == 1
+        assert cold.status_code == warm.status_code == 200
+        assert cold.content == warm.content == b"cover bytes"
+        assert warm.headers["Content-Type"] == "image/jpeg"
+        assert len(mocked_storage.downloads) == 1
+
+        matching = {"If-None-Match": warm.headers["ETag"]}
+        conditional = client.get(url, headers=matching)
+        if kind == "podcasts":
+            assert conditional.status_code == 304
+            assert not conditional.content
+            assert conditional.headers["Cache-Control"] == "private, no-cache"
+            assert conditional.headers["ETag"] == warm.headers["ETag"]
+        else:
+            assert conditional.status_code == 200
+            assert conditional.headers["Cache-Control"] == "private, no-store"
+
+        cookie_name = browser_session.settings.auth.session_cookie_name
+        owner_cookie = client.cookies.get(cookie_name)
+        assert owner_cookie is not None
+        client.cookies.clear()
+        missing = client.get(url, headers=matching)
+        assert missing.status_code == 404
+        assert missing.headers["Cache-Control"] == "private, no-store"
+
+        client.cookies.set(cookie_name, browser_session.bearer)
+        wrong_token_type = client.get(url, headers=matching)
+        assert wrong_token_type.status_code == 404
+        assert wrong_token_type.content == missing.content
+
+        other = User(email="cover-other@podcast.example", password="hash", is_active=True)
+        functional_session.add(other)
+        await functional_session.flush()
+        other_session = str(uuid4())
+        other_cookie, expiry = encode_jwt(
+            TokenPayload(other.id, other_session, AuthTokenType.COOKIE), browser_session.settings
+        )
+        functional_session.add(
+            UserSession(
+                public_id=other_session, user_id=other.id, expired_at=expiry.replace(tzinfo=UTC)
+            )
+        )
+        await functional_session.commit()
+        client.cookies.set(cookie_name, other_cookie)
+        foreign = client.get(url, headers=matching)
+        assert foreign.status_code == 404
+        assert foreign.content == missing.content
+
+        client.cookies.set(cookie_name, owner_cookie)
+        parent.owner_id = other.id
+        await functional_session.commit()
+        assert client.get(url, headers=matching).status_code == 404
+        parent.owner_id = db_user.id
+        cover.available = False
+        await functional_session.commit()
+        assert client.get(url, headers=matching).status_code == 404
+        cover.available = True
+        await functional_session.commit()
+
+        session_filter = update(UserSession).where(
+            UserSession.public_id == browser_session.session_id
+        )
+        await functional_session.execute(
+            session_filter.values(expired_at=utcnow(skip_tz=False) - timedelta(seconds=1))
+        )
+        await functional_session.commit()
+        assert client.get(url, headers=matching).status_code == 404
+        await functional_session.execute(
+            session_filter.values(expired_at=utcnow(skip_tz=False) + timedelta(hours=1))
+        )
+        await functional_session.commit()
+        assert client.post("/logout").status_code == 200
+        client.cookies.set(cookie_name, owner_cookie)
+        assert client.get(url, headers=matching).status_code == 404
+        assert len(mocked_storage.downloads) == 1
 
 
 class TestBrowserPodcasts:
