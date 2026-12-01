@@ -26,9 +26,10 @@ from sqlalchemy.pool import NullPool
 
 from src import main
 from src.modules.common.constants import AuthSkip
-from src.modules.db.models import Episode, File, Podcast, User
+from src.modules.db.models import BaseModel, Episode, File, Podcast, User
 from src.modules.db.models.media import MediaType
 from src.modules.db.models.podcasts import EpisodeStatus
+from src.modules.services.dashboard import invalidate_dashboard
 from src.modules.services.progress_events import publish_progress_status
 from src.modules.tasks import DownloadEpisodeTask, DownloadEpisodeImageTask, GenerateRSSTask
 from src.modules.tasks.base import RQTask, TaskResultCode
@@ -38,7 +39,6 @@ from src.settings import APP_DIR
 from src.settings.app import AppSettings, FlagsSettings
 from src.settings.db import DBSettings, RedisSettings
 from src.tests.fakes import EnqueuedTask, FakeMediaSource, FakeRedis, FakeStorage, FakeTaskQueue
-from src.tests.helpers import create_test_schema
 from src.tests.mocks import mock_target_class
 
 COVER_FIXTURE_PATH = "fixtures/browser-cover.jpg"
@@ -193,6 +193,7 @@ class BrowserQueue(FakeTaskQueue):
                     episode.status = EpisodeStatus.PUBLISHED
                     episode.published_at = utcnow()
                     await session.commit()
+                    await invalidate_dashboard(episode.owner_id)
                     await publish_progress_status(
                         [(episode.owner_id, episode.id)], self.redis_settings
                     )
@@ -308,7 +309,7 @@ def make_browser_app() -> main.PodcastApp:
         finally:
             await admin.dispose()
         async with engine.begin() as connection:
-            await connection.run_sync(create_test_schema)
+            await connection.run_sync(BaseModel.metadata.create_all)
         async with factory() as session:
             user = await session.scalar(select(User).where(User.email == "browser@podcast.example"))
             if user is None:

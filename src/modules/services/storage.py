@@ -23,6 +23,7 @@ from src.modules.db.models import File
 from src.modules.db.repositories import FileRepository
 from src.modules.common.types import SystemScope
 from src.modules.db.services import SASessionUOW
+from src.modules.services.dashboard import invalidate_dashboard
 from src.modules.services.redis import RedisClient
 from src.settings.app import get_app_settings
 from src.settings.db import S3Settings
@@ -490,6 +491,7 @@ class FileStorageCleanupService:
 
         started_at = perf_counter()
         deleted_paths: list[str] = []
+        dashboard_owners: set[int] = set()
         items_by_id: dict[int, FileCleanupItemResult] = {}
         self._log_storage_target(
             requested_count=len(requested_ids),
@@ -579,6 +581,10 @@ class FileStorageCleanupService:
                             file,
                             status=FileCleanupStatus.CLEARED,
                         )
+                        if file.size:
+                            dashboard_owners.update(
+                                episode.owner_id for episode in file.audio_episodes
+                            )
                         file.path = ""
                         file.size = 0
                         file.available = False
@@ -596,6 +602,7 @@ class FileStorageCleanupService:
             )
             raise
 
+        await invalidate_dashboard(*dashboard_owners)
         self._log_summary(result, started_at)
         return result
 

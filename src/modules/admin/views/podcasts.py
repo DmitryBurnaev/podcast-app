@@ -13,6 +13,7 @@ from src.modules.admin.utils import (
 from src.modules.admin.forms import LongTextAreaField
 from src.modules.db.models import Podcast, Episode, Cookie
 from src.modules.admin.views.base import BaseModelView
+from src.modules.services.dashboard import invalidate_dashboard
 from src.modules.utils.common import utcnow
 
 __all__ = (
@@ -23,7 +24,27 @@ __all__ = (
 logger = logging.getLogger(__name__)
 
 
-class PodcastAdminView(BaseModelView, model=Podcast):
+class DashboardContentAdminView(BaseModelView):
+    async def on_model_change(
+        self, data: dict[str, Any], model: Podcast | Episode, is_created: bool, request: Request
+    ) -> None:
+        request.state.dashboard_previous_owner = None if is_created else model.owner_id
+
+    async def after_model_change(
+        self, data: dict[str, Any], model: Podcast | Episode, is_created: bool, request: Request
+    ) -> None:
+        previous = request.state.dashboard_previous_owner
+        owners = {model.owner_id}
+        if previous is not None:
+            owners.add(previous)
+
+        await invalidate_dashboard(*owners)
+
+    async def after_model_delete(self, model: Podcast | Episode, request: Request) -> None:
+        await invalidate_dashboard(model.owner_id)
+
+
+class PodcastAdminView(DashboardContentAdminView, model=Podcast):
     """Configure list and edit screens for podcasts."""
 
     name = "Podcast"
@@ -73,7 +94,7 @@ class PodcastAdminView(BaseModelView, model=Podcast):
     }
 
 
-class EpisodeAdminView(BaseModelView, model=Episode):
+class EpisodeAdminView(DashboardContentAdminView, model=Episode):
     """Configure list and edit screens for podcast episodes."""
 
     name = "Episode"

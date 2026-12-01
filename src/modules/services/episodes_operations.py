@@ -32,6 +32,7 @@ from src.modules.schemas.episodes import (
     UploadedEpisodeCreateSchema,
     UploadedEpisodeResponse,
 )
+from src.modules.services.dashboard import invalidate_dashboard
 from src.modules.services.episodes import EpisodeCreator
 from src.modules.services.progress_events import publish_progress_status
 from src.modules.services.task_queue import TaskQueue
@@ -167,6 +168,7 @@ class PodcastEpisodeOperations(EpisodeOperationHelpers):
             uow.mark_for_commit()
 
         if creator.created:
+            await invalidate_dashboard(user_scope.user_id)
             download_queued = False
             try:
                 if podcast.download_automatically:
@@ -277,6 +279,7 @@ class PodcastEpisodeOperations(EpisodeOperationHelpers):
                 uow.mark_for_commit()
 
         if created:
+            await invalidate_dashboard(user_scope.user_id)
             await publish_progress_status([(user_scope.user_id, episode.id)])
             await self._run_task(
                 queue,
@@ -375,6 +378,7 @@ class EpisodeOperations(EpisodeOperationHelpers):
             await uow.flush()
             uow.mark_for_commit()
 
+        await invalidate_dashboard(user_scope.user_id)
         return EpisodeResponse.model_validate(episode)
 
     async def delete(
@@ -394,6 +398,8 @@ class EpisodeOperations(EpisodeOperationHelpers):
                 raise StateConflictAPIError(details=str(exc)) from exc
 
             uow.mark_for_commit()
+
+        await invalidate_dashboard(user_scope.user_id)
 
     async def download(
         self,
@@ -420,6 +426,7 @@ class EpisodeOperations(EpisodeOperationHelpers):
             await reset_episode_progress(episode)
             uow.mark_for_commit()
 
+        await invalidate_dashboard(user_scope.user_id)
         await publish_progress_status([(user_scope.user_id, episode.id)])
         try:
             await self._run_task(queue, task_class, episode_id=episode.id)

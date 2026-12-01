@@ -10,14 +10,30 @@ from src.modules.schemas.statistics import DashboardSummary
 from src.modules.services.redis import RedisClient
 
 logger = logging.getLogger(__name__)
-SUMMARY_TTL = 120
+SUMMARY_TTL = 3600
 REDIS_TIMEOUT = 0.15
 
 
-async def get_dashboard_summary(scope: OwnerScope, revision: int) -> DashboardSummary:
-    """Load the authenticated owner's summary for the database revision seen by auth."""
+def _dashboard_key(owner_id: int) -> str:
+    return f"dashboard:summary:v2:{owner_id}"
+
+
+async def invalidate_dashboard(*owner_ids: int) -> None:
+    """Evict the owners' summaries after a committed content change."""
+    keys = [_dashboard_key(owner_id) for owner_id in dict.fromkeys(owner_ids)]
+    if not keys:
+        return
+
+    try:
+        await asyncio.wait_for(RedisClient().async_delete(*keys), timeout=REDIS_TIMEOUT)
+    except RedisError, TimeoutError:
+        logger.warning("Unable to invalidate dashboard cache")
+
+
+async def get_dashboard_summary(scope: OwnerScope) -> DashboardSummary:
+    """Load the authenticated owner's dashboard summary."""
     cache = RedisClient()
-    key = f"dashboard:summary:v2:{scope.user_id}:{revision}"
+    key = _dashboard_key(scope.user_id)
     try:
         cached = await asyncio.wait_for(cache.async_get(key), timeout=REDIS_TIMEOUT)
         if cached is not None:

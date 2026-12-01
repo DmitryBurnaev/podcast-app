@@ -13,6 +13,7 @@ from src.modules.db.models.podcasts import EpisodeStatus
 from src.modules.db.repositories import EpisodeRepository, FileRepository, FilterT
 from src.modules.common.types import SystemScope
 from src.modules.db.utils import cookie_file_ctx
+from src.modules.services.dashboard import invalidate_dashboard
 from src.modules.services.progress_events import publish_progress_status
 from src.modules.services.storage import StorageS3
 from src.modules.tasks.base import TaskResultCode, RQTask
@@ -47,12 +48,14 @@ class DownloadEpisodeTask(RQTask):
     def __init__(self, db_session: AsyncSession | None = None) -> None:
         super().__init__(db_session)
         self._progress_targets: set[tuple[int, int]] = set()
+        self._dashboard_owners: set[int] = set()
 
     # pylint: disable=arguments-differ
     async def run(self, episode_id: int) -> TaskResultCode:
         """Prepare dependencies and run the episode download workflow."""
         self.storage = StorageS3()
         self._progress_targets = set()
+        self._dashboard_owners = set()
         if self._task_context is None:
             self.task_context = self._prepare_task_context(episode_id)
 
@@ -290,8 +293,13 @@ class DownloadEpisodeTask(RQTask):
             filters={"source_url": source_url},
             value=update_data,
         )
+        if "size" in update_data:
+            self._dashboard_owners.update(
+                await self.file_repository.audio_owner_ids_for_source(source_url)
+            )
 
     async def after_commit(self) -> None:
+        await invalidate_dashboard(*self._dashboard_owners)
         await publish_progress_status(self._progress_targets, self.settings.redis)
 
 
@@ -348,6 +356,7 @@ class UploadedEpisodeTask(DownloadEpisodeTask):
             size=copied_size,
             available=True,
         )
+        self._dashboard_owners.add(episode.owner_id)
         await self._update_all_rss(episode.source_id)
         await self.uow.flush()
         logger.info("=== [%s] DOWNLOADING total finished ===", episode.source_id)

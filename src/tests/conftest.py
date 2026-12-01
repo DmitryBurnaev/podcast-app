@@ -17,7 +17,7 @@ from sqlalchemy.pool import NullPool
 from src import main as app_main
 from src.main import DbStartMode, PodcastApp, make_app
 from src.modules import tasks
-from src.modules.db.models import User
+from src.modules.db.models import BaseModel, User
 from src.modules.services import email as email_service
 from src.modules.utils import common as common_utils
 from src.modules.utils import ffmpeg
@@ -34,7 +34,7 @@ from src.tests.fakes import (
     FakeStorage,
     FakeTaskQueue,
 )
-from src.tests.helpers import create_test_schema, make_db_session
+from src.tests.helpers import make_db_session
 from src.tests.mocks import mock_target_class
 
 _DATABASE_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -220,7 +220,7 @@ async def test_database(pytestconfig: pytest.Config) -> AsyncGenerator[TestDatab
     engine = create_async_engine(url, poolclass=NullPool)
     try:
         async with engine.begin() as schema_connection:
-            await schema_connection.run_sync(create_test_schema)
+            await schema_connection.run_sync(BaseModel.metadata.create_all)
     finally:
         await engine.dispose()
     yield database

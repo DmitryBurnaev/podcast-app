@@ -18,7 +18,7 @@ class IndexController(BaseViewController):
         user_scope: NamedDependency[OwnerScope],
     ) -> Template:
         """Render the application dashboard."""
-        summary = await get_dashboard_summary(user_scope, request.user.dashboard_revision)
+        summary = await get_dashboard_summary(user_scope)
         async with SASessionUOW() as uow:
             episodes_repository = EpisodeRepository(session=uow.session, scope=user_scope)
             recent_episodes = await episodes_repository.recent_for_dashboard(limit=7)

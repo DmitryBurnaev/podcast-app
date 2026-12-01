@@ -29,7 +29,7 @@ class DashboardPodcast(BaseModel):
 
 
 class DashboardSummary(BaseModel):
-    """Owner-scoped summary stored by revision in Redis."""
+    """Owner-scoped summary stored in Redis."""
 
     podcasts: list[DashboardPodcast]
     total_episodes: int

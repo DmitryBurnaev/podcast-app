@@ -14,9 +14,11 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 from rq.exceptions import NoSuchJobError
 from rq.job import Job
 from sqlalchemy import event, func, select, update
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from starlette.requests import Request
 
 from src.main import PodcastApp, make_app
+from src.modules.admin.views.podcasts import PodcastAdminView
 from src.modules.auth.tokens import AuthTokenType, TokenPayload, encode_jwt
 from src.modules.common.constants import SourceType, format_file_size
 from src.modules.common.types import OwnerScope, SystemScope
@@ -25,7 +27,7 @@ from src.modules.db.models.media import MediaType
 from src.modules.db.models.podcasts import EpisodeStatus
 from src.modules.db.repositories import EpisodeRepository, FileRepository
 from src.modules.services import podcasts_operations
-from src.modules.tasks import GenerateRSSTask
+from src.modules.tasks import DownloadEpisodeTask, GenerateRSSTask
 from src.modules.tasks.base import TaskResultCode
 from src.modules.utils.common import SourceMediaInfo, utcnow
 from src.settings.app import AppSettings
@@ -283,7 +285,8 @@ class TestBrowserDashboard:
         initial = client.get("/")
         assert initial.status_code == 200
         initial_key, initial_summary, ttl = mocked_redis.set_calls[-1]
-        assert ttl == 120
+        assert initial_key == f"dashboard:summary:v2:{db_user.id}"
+        assert ttl == 3600
         assert initial_summary["total_episodes"] == 0
 
         renamed = client.patch(
@@ -291,40 +294,44 @@ class TestBrowserDashboard:
             json={"name": "Dashboard renamed"},
         )
         assert renamed.status_code == 200, renamed.text
+        assert initial_key not in mocked_redis.content
         assert "Dashboard renamed" in client.get("/").text
-        assert mocked_redis.set_calls[-1][0] != initial_key
+        assert mocked_redis.set_calls[-1][0] == initial_key
 
-        audio = File(
-            type=MediaType.AUDIO,
-            owner_id=db_user.id,
-            path="dashboard.mp3",
-            source_url=SOURCE_URL,
-            size=1024,
-            available=True,
-            access_token=File.generate_token(),
+        created = client.post(
+            f"/web-api/podcasts/{db_podcast.id}/episodes/", json={"sourceURL": SOURCE_URL}
         )
-        episode = await add_episode(functional_session, db_user, db_podcast)
-        episode.audio = audio
-        await functional_session.commit()
-        assert format_file_size(1024) in client.get("/").text
+        assert created.status_code == 201, created.text
+        assert initial_key not in mocked_redis.content
+        assert client.get("/").status_code == 200
         assert mocked_redis.set_calls[-1][1]["total_episodes"] == 1
 
-        mocked_redis.error = RedisConnectionError("Redis unavailable")
-        files = FileRepository(functional_session, scope=SystemScope.ALL)
-        await files.update_by_filters({"source_url": SOURCE_URL}, {"size": 3072})
+        episode = await functional_session.get(Episode, created.json()["id"])
+        assert episode is not None
+        task = DownloadEpisodeTask(db_session=functional_session)
+        task.file_repository = FileRepository(functional_session, scope=SystemScope.ALL)
+        await task._update_files(episode, {"size": 3072})
+        assert mocked_redis.content[initial_key]["total_size"] == 0
         await functional_session.commit()
-        fallback = client.get("/")
-        assert fallback.status_code == 200
-        assert format_file_size(3072) in fallback.text
+        await task.after_commit()
+        assert initial_key not in mocked_redis.content
 
+        mocked_redis.error = RedisConnectionError("Redis unavailable")
+        assert format_file_size(3072) in client.get("/").text
         mocked_redis.error = None
         assert format_file_size(3072) in client.get("/").text
         assert mocked_redis.set_calls[-1][1]["total_size"] == 3072
 
-    async def test_bulk_transfer_invalidates_both_owners_only_after_commit(
+        assert client.delete(f"/web-api/episodes/{episode.id}/").status_code == 204
+        assert initial_key not in mocked_redis.content
+        assert "No episodes yet" in client.get("/").text
+        assert mocked_redis.set_calls[-1][1]["total_episodes"] == 0
+
+    async def test_admin_transfer_invalidates_both_owners(
         self,
         browser_session: BrowserSession,
         functional_session: AsyncSession,
+        functional_session_factory: async_sessionmaker[AsyncSession],
         db_user: User,
         db_podcast: Podcast,
         mocked_redis: FakeRedis,
@@ -337,25 +344,17 @@ class TestBrowserDashboard:
         client = browser_session.client
         assert podcast_name in client.get("/").text
         initial_key = mocked_redis.set_calls[-1][0]
-        read_revisions = select(User.dashboard_revision).where(User.id.in_([owner_id, other_id]))
-        read_revisions = read_revisions.order_by(User.id)
-        initial_revisions = list(await functional_session.scalars(read_revisions))
-
-        transfer = update(Podcast).where(Podcast.id == podcast_id).values(owner_id=other_id)
-        await functional_session.execute(transfer)
-        assert podcast_name in client.get("/").text
-        await functional_session.rollback()
-        assert list(await functional_session.scalars(read_revisions)) == initial_revisions
-        assert podcast_name in client.get("/").text
-        assert mocked_redis.set_calls[-1][0] == initial_key
-
-        await functional_session.execute(transfer)
-        await functional_session.commit()
-        assert list(await functional_session.scalars(read_revisions)) == [
-            revision + 1 for revision in initial_revisions
-        ]
+        assert initial_key == f"dashboard:summary:v2:{owner_id}"
+        other_key = f"dashboard:summary:v2:{other_id}"
+        mocked_redis.content[other_key] = {"podcasts": [], "total_episodes": 0, "total_size": 0}
+        view = PodcastAdminView()
+        view.session_maker = functional_session_factory
+        updated = await view.update_model(
+            Request({"type": "http"}), str(podcast_id), {"owner": str(other_id)}
+        )
+        assert updated.owner_id == other_id
+        assert {initial_key, other_key}.isdisjoint(mocked_redis.content)
         assert podcast_name not in client.get("/").text
-        assert mocked_redis.set_calls[-1][0] != initial_key
 
 
 class TestBrowserCovers:
