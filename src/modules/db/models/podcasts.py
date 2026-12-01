@@ -195,7 +195,7 @@ class Episode(BaseModel):
         sa.ForeignKey("podcast_podcasts.id", ondelete="RESTRICT"), index=True, nullable=False
     )
     audio_id: Mapped[int | None] = mapped_column(
-        sa.ForeignKey("media_files.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("media_files.id", ondelete="SET NULL"), index=True, nullable=True
     )
     image_id: Mapped[int | None] = mapped_column(
         sa.ForeignKey("media_files.id", ondelete="SET NULL"), nullable=True

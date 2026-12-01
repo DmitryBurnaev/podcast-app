@@ -27,6 +27,9 @@ class User(BaseModel):
     password: Mapped[str] = mapped_column(sa.String(128))
     is_active: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=sa.false())
     is_superuser: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, server_default=sa.true())
+    dashboard_revision: Mapped[int] = mapped_column(
+        sa.BigInteger, nullable=False, server_default="0"
+    )
 
     def __str__(self) -> str:
         return f"User #{self.id} | {self.display_name}"

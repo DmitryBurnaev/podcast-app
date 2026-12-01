@@ -18,6 +18,22 @@ class DashboardEpisode:
     in_progress: bool
 
 
+class DashboardPodcast(BaseModel):
+    """Fields used by the home page's podcast cards."""
+
+    id: int
+    name: str
+    description: str
+
+
+class DashboardSummary(BaseModel):
+    """Owner-scoped summary stored by revision in Redis."""
+
+    podcasts: list[DashboardPodcast]
+    total_episodes: int
+    total_size: int
+
+
 class RecentActivity(BaseModel):
     """Recent activity text and optional time string for display."""
 

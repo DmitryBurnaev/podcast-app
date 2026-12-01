@@ -26,7 +26,7 @@ from sqlalchemy.pool import NullPool
 
 from src import main
 from src.modules.common.constants import AuthSkip
-from src.modules.db.models import BaseModel, Episode, File, Podcast, User
+from src.modules.db.models import Episode, File, Podcast, User
 from src.modules.db.models.media import MediaType
 from src.modules.db.models.podcasts import EpisodeStatus
 from src.modules.tasks import DownloadEpisodeTask, DownloadEpisodeImageTask, GenerateRSSTask
@@ -36,6 +36,7 @@ from src.modules.utils.common import SourceInfo, SourceMediaInfo, utcnow
 from src.settings.app import AppSettings, FlagsSettings
 from src.settings.db import DBSettings
 from src.tests.fakes import EnqueuedTask, FakeMediaSource, FakeRedis, FakeStorage, FakeTaskQueue
+from src.tests.helpers import create_test_schema
 from src.tests.mocks import mock_target_class
 
 
@@ -244,7 +245,7 @@ def make_browser_app() -> main.PodcastApp:
         finally:
             await admin.dispose()
         async with engine.begin() as connection:
-            await connection.run_sync(BaseModel.metadata.create_all)
+            await connection.run_sync(create_test_schema)
         async with factory() as session:
             user = await session.scalar(select(User).where(User.email == "browser@podcast.example"))
             if user is None:
