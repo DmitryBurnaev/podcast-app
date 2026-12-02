@@ -142,6 +142,7 @@ class AppSettings(BaseSettings):
         description="Download event Redis TTL in seconds",
     )
     rq_queue_name: str = "podcast"
+    rq_heartbeat_file: Path | None = Field(default=None, description="Local RQ heartbeat file")
     rq_default_timeout: int = Field(default=24 * 3600, description="RQ default timeout in seconds")
     ffmpeg_timeout: int = Field(default=2 * 60 * 60, description="FFmpeg timeout in seconds")
     max_upload_attempt: int = 5

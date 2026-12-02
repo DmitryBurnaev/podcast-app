@@ -26,6 +26,9 @@ case "$APP_SERVICE" in
             --forwarded-allow-ips="${FORWARDED_ALLOW_IPS:-127.0.0.1}"
         ;;
     background)
+        if [ -n "${RQ_HEARTBEAT_FILE:-}" ]; then
+            rm -f -- "$RQ_HEARTBEAT_FILE"
+        fi
         echo "Starting Podcast App background worker..."
         exec python -m src.worker
         ;;
