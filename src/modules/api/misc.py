@@ -33,6 +33,10 @@ class SystemAPIController(BaseApiController):
     tags = ["System"]
     opt = BaseApiController.opt | {AuthSkip.SKIP_AUTH_API: True}
 
+    @get("/healthz", include_in_schema=False)
+    async def liveness(self) -> dict[str, str]:
+        return {"status": "OK"}
+
     @get("/api/system/info/")
     async def system_info(self, settings: NamedDependency[AppSettings]) -> SystemInfo:
         """Return runtime system information."""

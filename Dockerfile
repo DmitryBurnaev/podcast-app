@@ -30,6 +30,7 @@ WORKDIR /app
 COPY --from=requirements-layer /usr/src/requirements.txt .
 
 RUN apk add --no-cache ffmpeg tzdata ca-certificates \
+    'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' \
     'libcrypto3>=3.5.9-r1' 'libssl3>=3.5.9-r1' 'zlib>=1.4-r0' && \
     pip install --upgrade pip==${PIP_VERSION} && \
     pip install --timeout "${PIP_DEFAULT_TIMEOUT}" --no-cache-dir --require-hashes -r requirements.txt
@@ -53,8 +54,15 @@ FROM base AS service
 
 EXPOSE 8000
 
+ENV RQ_HEARTBEAT_FILE=/tmp/podcast-app-rq-heartbeat
+
+# An idle RQ worker can wait 405 seconds between heartbeats.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-  CMD python -m src.healthcheck "$APP_SERVICE"
+  CMD case "$APP_SERVICE" in \
+    web) exec wget -q -Y off -T 3 -O /dev/null "http://127.0.0.1:${APP_PORT:-8000}/healthz" ;; \
+    background) test -n "$(find "${RQ_HEARTBEAT_FILE:?}" -maxdepth 0 -type f -mmin -8 -print 2>/dev/null)" ;; \
+    *) exit 1 ;; \
+  esac
 
 ENTRYPOINT ["/bin/sh", "/app/docker-entrypoint"]
 

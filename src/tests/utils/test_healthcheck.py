@@ -1,8 +1,10 @@
 """Readiness must identify a live local worker and reject unhealthy HTTP responses."""
 
 import io
+import os
 import socket
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from unittest.mock import AsyncMock, create_autospec
 
 import pytest
@@ -10,6 +12,7 @@ from redis import Redis
 from rq import Worker
 
 from src import healthcheck
+from src.worker import ContainerWorker
 
 
 @pytest.fixture
@@ -56,6 +59,27 @@ class TestWorkerReadiness:
         monkeypatch.setattr(worker, "queue_names", lambda: ["other-queue"])
         with pytest.raises(RuntimeError, match="No live RQ worker"):
             healthcheck.check_worker()
+
+
+class TestWorkerHeartbeatFile:
+    @pytest.mark.parametrize("from_worker_process", [True, False])
+    def test_only_the_worker_process_refreshes_the_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, from_worker_process: bool
+    ) -> None:
+        connection = Redis()
+        monkeypatch.setattr(connection, "hset", create_autospec(connection.hset))
+        monkeypatch.setattr(connection, "expire", create_autospec(connection.expire))
+        worker = ContainerWorker(["podcast"], connection=connection, prepare_for_work=False)
+        worker.pid = os.getpid() if from_worker_process else 0
+        worker.heartbeat_file = tmp_path / "heartbeat"
+        worker.heartbeat_file.touch()
+        old_mtime = datetime.now(UTC).timestamp() - 600
+        os.utime(worker.heartbeat_file, (old_mtime, old_mtime))
+        initial_mtime = worker.heartbeat_file.stat().st_mtime
+
+        worker.heartbeat()
+
+        assert (worker.heartbeat_file.stat().st_mtime > initial_mtime) == from_worker_process
 
 
 class HealthResponse(io.BytesIO):
