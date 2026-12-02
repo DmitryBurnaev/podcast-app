@@ -68,6 +68,7 @@ class Podcast(BaseModel):
     """SQLAlchemy schema for podcast instances"""
 
     __tablename__ = "podcast_podcasts"
+    __table_args__ = (sa.Index("ix_podcast_podcasts_owner_id_id", "owner_id", "id"),)
 
     id: Mapped[int] = mapped_column(sa.Integer, primary_key=True)
     publish_id: Mapped[str] = mapped_column(sa.String(length=32), unique=True, nullable=False)
@@ -83,10 +84,12 @@ class Podcast(BaseModel):
 
     rss_id: Mapped[int | None] = mapped_column(
         sa.ForeignKey("media_files.id", ondelete="SET NULL"),
+        index=True,
         nullable=True,
     )
     image_id: Mapped[int | None] = mapped_column(
         sa.ForeignKey("media_files.id", ondelete="SET NULL"),
+        index=True,
         nullable=True,
     )
     owner_id: Mapped[int] = mapped_column(sa.ForeignKey("auth_users.id"))
@@ -198,13 +201,13 @@ class Episode(BaseModel):
         sa.ForeignKey("media_files.id", ondelete="SET NULL"), index=True, nullable=True
     )
     image_id: Mapped[int | None] = mapped_column(
-        sa.ForeignKey("media_files.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("media_files.id", ondelete="SET NULL"), index=True, nullable=True
     )
     owner_id: Mapped[int] = mapped_column(
         sa.ForeignKey("auth_users.id"), index=True, nullable=False
     )
     cookie_id: Mapped[int | None] = mapped_column(
-        sa.ForeignKey("podcast_cookies.id", ondelete="SET NULL"), nullable=True
+        sa.ForeignKey("podcast_cookies.id", ondelete="SET NULL"), index=True, nullable=True
     )
     watch_url: Mapped[str | None] = mapped_column(sa.String(length=128), nullable=True)
     length: Mapped[int] = mapped_column(sa.Integer, default=0, nullable=False)
@@ -359,7 +362,7 @@ class Cookie(BaseModel):
     updated_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), default=utcnow, nullable=False
     )
-    owner_id: Mapped[int] = mapped_column(sa.ForeignKey("auth_users.id"))
+    owner_id: Mapped[int] = mapped_column(sa.ForeignKey("auth_users.id"), index=True)
 
     # relations
     owner: Mapped["User"] = relationship(backref="cookies", lazy="subquery")

@@ -102,7 +102,9 @@ class UserInvite(BaseModel):
         default=utcnow,
         nullable=False,
     )
-    owner_id: Mapped[int] = mapped_column(sa.ForeignKey("auth_users.id"), nullable=False)
+    owner_id: Mapped[int] = mapped_column(
+        sa.ForeignKey("auth_users.id"), index=True, nullable=False
+    )
 
     def __repr__(self) -> str:
         return f"<UserInvite #{self.id} {self.email}>"
@@ -130,7 +132,9 @@ class UserSession(BaseModel):
         nullable=False,
         unique=True,
     )
-    user_id: Mapped[int | None] = mapped_column(sa.ForeignKey("auth_users.id"), nullable=True)
+    user_id: Mapped[int | None] = mapped_column(
+        sa.ForeignKey("auth_users.id"), index=True, nullable=True
+    )
     refresh_token: Mapped[str | None] = mapped_column(sa.String(length=512), nullable=True)
     is_active: Mapped[bool] = mapped_column(
         sa.Boolean,
@@ -188,7 +192,7 @@ class UserAccessToken(BaseModel):
     __tablename__ = "auth_user_access_tokens"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(sa.ForeignKey("auth_users.id"), nullable=False)
+    user_id: Mapped[int] = mapped_column(sa.ForeignKey("auth_users.id"), index=True, nullable=False)
     name: Mapped[str] = mapped_column(sa.String(length=256), nullable=False)
     token: Mapped[str] = mapped_column(sa.String(length=256), unique=True, nullable=False)
     enabled: Mapped[bool] = mapped_column(
