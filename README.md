@@ -154,15 +154,15 @@ CI verifies the pinned Trivy 0.76.2 binary against the release checksum before
 extraction. [Official release](https://github.com/aquasecurity/trivy/releases/tag/v0.76.2)
 
 The filesystem scan uses the binary's embedded checks. The runner still
-fetches the vulnerability database, and the image build uses the base image
-tags in `Dockerfile`, so scan results can change between runs. The upstream
+fetches the vulnerability database, and Alpine packages are fetched during the
+image build, so scan results can change between runs. The upstream
 advisory documents the earlier compromise of release and action tags.
 [Trivy security advisory](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)
 
 #### Image scan exception for pip's setuptools SBOM
 
-Both inspected service images use Python 3.14.10 on Alpine 3.25. The bundled `ensurepip`
-wheel (pip 26.2.2) and installed pip 26.3 list `setuptools` 70.3.0 in
+Both inspected service images use Python 3.14.11 on Alpine 3.25. The bundled
+`ensurepip` wheel and installed pip 26.3 list `setuptools` 70.3.0 in
 `pip/_vendor/bom.cdx.json`. Inspection on AMD64 and ARM64 found only pip's
 vendored `pkg_resources` from setuptools and confirmed that setuptools is
 absent as an installed or importable package. [pip vendoring notes](https://github.com/pypa/pip/blob/26.3/src/pip/_vendor/README.rst)
@@ -175,7 +175,8 @@ handling on macOS, and legacy wheel installation on Windows.
 
 The image-only policy in `.github/scan/trivy-image-ignore.rego` matches those
 three IDs for the exact version, PURL and BOM reference, with an empty package
-path and a verified Python base layer DiffID. A finding in a new layer remains
-visible. Reinspect the wheel and installed files when updating the Python
-base image or pip. The filesystem scan checks the development dependency
+path and a verified Python base layer DiffID. The multi-platform Python base
+image is pinned by digest in `Dockerfile`; review updates to receive security
+fixes. A finding in a new layer remains visible. Reinspect the wheel and
+installed files when updating the Python base image or pip. The filesystem scan checks the development dependency
 through `uv.lock`.

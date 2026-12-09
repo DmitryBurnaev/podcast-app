@@ -7,7 +7,7 @@ COPY alembic.ini .
 COPY etc/docker-entrypoint .
 
 # copy source code
-FROM python:3.14-alpine3.25 AS requirements-layer
+FROM python:3.14-alpine3.25@sha256:7007885d2bc011d23525c64a6215967566b740c187a0a4e40acbee8d988ad624 AS requirements-layer
 WORKDIR /usr/src
 ARG DEV_DEPS="false"
 ARG UV_VERSION=0.11.7
@@ -22,7 +22,7 @@ RUN pip install uv==${UV_VERSION} && \
       uv export --quiet --format requirements-txt --frozen --no-dev --no-editable --no-emit-project --output-file requirements.txt; \
     fi
 
-FROM python:3.14-alpine3.25 AS base
+FROM python:3.14-alpine3.25@sha256:7007885d2bc011d23525c64a6215967566b740c187a0a4e40acbee8d988ad624 AS base
 ARG PIP_DEFAULT_TIMEOUT=300
 ARG PIP_VERSION=26.3
 WORKDIR /app
