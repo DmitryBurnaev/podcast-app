@@ -81,6 +81,13 @@ test database rather than the application's database. Test PostgreSQL roles
 need permission to create the isolated database. `make test` runs the backend
 suite against host-accessible dependencies.
 
+### Dependency constraints
+
+As of December 2026, `aioboto3` 15.5.0 requires `aiobotocore` 2.25.1,
+which limits the boto3/botocore stack, multidict, python-dateutil and wrapt
+to older major or minor versions. SQLAdmin 0.33.0 requires WTForms below 3.3.
+Revisit these transitive constraints when upgrading their parent packages.
+
 ## Local platform verification
 
 For local checks, use `.github/ci.env` explicitly; no production `.env` is needed.
@@ -154,7 +161,7 @@ advisory documents the earlier compromise of release and action tags.
 
 #### Image scan exception for pip's setuptools SBOM
 
-Both inspected service images use Python 3.14.10. The bundled `ensurepip`
+Both inspected service images use Python 3.14.10 on Alpine 3.25. The bundled `ensurepip`
 wheel (pip 26.2.2) and installed pip 26.3 list `setuptools` 70.3.0 in
 `pip/_vendor/bom.cdx.json`. Inspection on AMD64 and ARM64 found only pip's
 vendored `pkg_resources` from setuptools and confirmed that setuptools is

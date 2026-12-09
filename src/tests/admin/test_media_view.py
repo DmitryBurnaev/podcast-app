@@ -1,3 +1,4 @@
+from inspect import unwrap
 from types import SimpleNamespace
 from typing import Self
 from unittest.mock import ANY, AsyncMock, create_autospec
@@ -231,7 +232,7 @@ class TestMediaFileAdminView:
         view = MediaFileAdminView()
         request = SimpleNamespace(query_params={"pks": "7"})
 
-        action_handler = MediaFileAdminView.open_external_file.__wrapped__
+        action_handler = unwrap(MediaFileAdminView.open_external_file)
         response = await action_handler(view, request)
 
         fetch_presigned_url.assert_awaited_once_with(media_file)
@@ -288,7 +289,7 @@ class TestMediaFileAdminView:
             session={},
         )
 
-        action_handler = MediaFileAdminView.clear_external_files.__wrapped__
+        action_handler = unwrap(MediaFileAdminView.clear_external_files)
         response = await action_handler(MediaFileAdminView(), request)
 
         clear_files.assert_awaited_once_with([1, 2])
@@ -357,7 +358,7 @@ class TestMediaFileAdminView:
             session={},
         )
 
-        action_handler = MediaFileAdminView.clear_external_files.__wrapped__
+        action_handler = unwrap(MediaFileAdminView.clear_external_files)
         response = await action_handler(MediaFileAdminView(), request)
 
         clear_files.assert_awaited_once_with([7])
@@ -393,7 +394,7 @@ class TestMediaFileAdminView:
             session={},
         )
 
-        action_handler = MediaFileAdminView.clear_external_files.__wrapped__
+        action_handler = unwrap(MediaFileAdminView.clear_external_files)
         await action_handler(MediaFileAdminView(), request)
 
         alert_context_var.set(None)
