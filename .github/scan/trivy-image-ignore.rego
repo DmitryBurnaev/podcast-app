@@ -1,9 +1,9 @@
 package trivy
 
-# Uncompressed Python 3.14.10 Alpine layer IDs verified on both service images.
+# Uncompressed Python 3.14.10 Alpine 3.25 layer IDs verified on both service images.
 python_base_layers := {
-    "sha256:777bfdd276b1339ba90876c7b9bb0f4c04cdd38049a494d1250afef3ae17c392", # linux/amd64
-    "sha256:e27bc4d9e2fd237f93910c7082a1e5117a8afc3f7ee41b624917c232af9c28c1", # linux/arm64
+    "sha256:6fa3317481ef5c36b70aefa47afc0e0a5dada79869be83e7487ccb4dee49ec30", # linux/amd64
+    "sha256:e00871e415e21dd6609c8022666687a30a661e4a2bd50b694fec3184f6b1c90b", # linux/arm64
 }
 
 setuptools_sbom_findings := {"CVE-2025-47273", "CVE-2026-59890", "GHSA-xmj3-9gf7-h52w"}

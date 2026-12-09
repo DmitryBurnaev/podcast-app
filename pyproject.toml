@@ -4,43 +4,43 @@ version = "0.1.0"
 description = "A web application for creating podcasts"
 requires-python = ">=3.14"
 dependencies = [
-    "litestar[jinja]==2.24.0",
+    "litestar[jinja]==2.25.0",
     "litestar-htmx==0.5.0",
-    "httpx2[socks]==2.13.1",
-    "uvicorn[standard]==0.49.0",
-    "pydantic[email]==2.13.4",
-    "pydantic-settings==2.15.0",
-    "sqlalchemy[asyncio]==2.1.1",
-    "alembic==1.20.0",
-    "asyncpg==0.31.0",
-    "uvloop==0.22.1",
-    "pycryptodome==3.23.0",
+    "httpx2[socks]==2.18.1",
+    "uvicorn[standard]==0.56.0",
+    "pydantic[email]==2.14.4",
+    "pydantic-settings==2.16.4",
+    "sqlalchemy[asyncio]==2.1.10",
+    "alembic==1.20.1",
+    "asyncpg==0.32.0",
+    "uvloop==0.23.0",
+    "pycryptodome==4.7.0",
     "aioboto3==15.5.0",
-    "redis==8.0.0",
-    "yt-dlp==2026.11.23",
-    "rq==2.9.1",
+    "redis==8.2.0",
+    "yt-dlp==2026.12.6",
+    "rq==3.0.1",
     "pyjwt==2.15.1",
-    "sentry-sdk[litestar,rq]==2.61.1",
+    "sentry-sdk==3.0.2",
     "aiosmtplib==5.1.3",
-    "sqladmin[full]==0.29.0",
+    "sqladmin[full]==0.33.0",
 ]
 
 [dependency-groups]
 dev = [
     # types
-    "types-yt-dlp==2026.3.17.20260605",
+    "types-yt-dlp==2026.8.19.20261204",
     "types-aioboto3==15.*",
-    "botocore-stubs==1.43.14",
-    "types-WTForms==3.2.1.20260518",
+    "botocore-stubs==1.43.126",
+    "types-WTForms==3.3.0.20261201",
     # testing
     "pytest>=9,<10",
-    "pytest-asyncio==1.4.0",
+    "pytest-asyncio==1.5.0",
     "pytest-xdist==3.8.0",
-    "coverage==7.14.1",
+    "coverage==7.18.0",
     # format and linting
     "black>=26.1,<27.0",
-    "ruff==0.15.16",
-    "mypy==2.1.0",
+    "ruff==0.17.6",
+    "mypy==2.4.1",
     # pycharm requires
     "setuptools==84.2.1",
     "pip==26.3",
@@ -61,6 +61,7 @@ line-length = 100
 target-version = ["py314"]
 
 [tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
 extend-select = ["PLC0415"]
 
 [tool.mypy]
