@@ -13,14 +13,14 @@ dependencies = [
     "sqlalchemy[asyncio]==2.1.10",
     "alembic==1.20.1",
     "asyncpg==0.32.0",
-    "uvloop==0.23.0",
-    "pycryptodome==4.7.0",
+    "uvloop==0.24.0",
+    "pycryptodome==4.8.0",
     "aioboto3==15.5.0",
     "redis==8.2.0",
-    "yt-dlp==2026.12.6",
-    "rq==3.0.1",
+    "yt-dlp==2026.12.12",
+    "rq==3.1.0",
     "pyjwt==2.15.1",
-    "sentry-sdk==3.0.2",
+    "sentry-sdk[litestar,rq]==3.1.0",
     "aiosmtplib==5.1.3",
     "sqladmin[full]==0.33.0",
 ]
@@ -31,19 +31,19 @@ dev = [
     "types-yt-dlp==2026.8.19.20261204",
     "types-aioboto3==15.*",
     "botocore-stubs==1.43.126",
-    "types-WTForms==3.3.0.20261201",
+    "types-wtforms==3.3.0.20261201",
     # testing
-    "pytest>=9,<10",
+    "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
-    "pytest-xdist==3.8.0",
+    "pytest-xdist==3.9.0",
     "coverage==7.18.0",
     # format and linting
-    "black>=26.1,<27.0",
-    "ruff==0.17.6",
+    "black==26.12.0",
+    "ruff==0.17.7",
     "mypy==2.4.1",
     # pycharm requires
     "setuptools==84.2.1",
-    "pip==26.3",
+    "pip==26.3.1",
 ]
 
 [tool.uv]
@@ -61,7 +61,6 @@ line-length = 100
 target-version = ["py314"]
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F"]
 extend-select = ["PLC0415"]
 
 [tool.mypy]
