@@ -36,8 +36,11 @@
                 <div class="episode-main-content">
                 <!-- Episode Image -->
                 <div class="mb-4 flex justify-center">
-                    {{ cover_image(cover_url, 'w-32 h-32 rounded-lg border-4 border-slate-700 shadow-lg') }}
+                    <button type="button" data-action="refresh-cover" data-id="{{ episode.id }}" aria-label="Download or refresh episode cover" title="Download / refresh cover">
+                        {{ cover_image(cover_url, 'w-32 h-32 rounded-lg border-4 border-slate-700 shadow-lg') }}
+                    </button>
                 </div>
+                <div id="cover-feedback" data-feedback hidden role="status" aria-live="polite"></div>
 
                 <!-- Episode Title -->
                 <div class="text-center mb-4">

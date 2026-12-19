@@ -181,6 +181,29 @@ test('episode detail download action follows the live episode status', () => {
     assert.equal(download.hidden, false);
 });
 
+test('cover refresh requires confirmation and cancellation sends no request', async () => {
+    const calls = [];
+    const dialog = new Element({modal: ''});
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    const coverFeedback = new Element({feedback: ''});
+    const page = editingPage(async (url, options) => {
+        calls.push({url, method: options.method});
+        return {status: 'accepted'};
+    }, false, false, {'coverConfirmModal': dialog, 'cover-feedback': coverFeedback});
+    page.click(new Element({action: 'refresh-cover', id: '42'}));
+    assert.equal(dialog.open, true);
+    page.click(new Element({action: 'cancel-cover-confirm'}));
+    assert.equal(dialog.open, false);
+    assert.equal(calls.length, 0);
+    page.click(new Element({action: 'refresh-cover', id: '42'}));
+    page.click(new Element({action: 'confirm-cover'}));
+    await tick();
+    assert.deepEqual(calls, [{url: '/episodes/42/cover/refresh/', method: 'POST'}]);
+    assert.equal(dialog.open, false);
+    assert.match(notificationContent(page).children[0].textContent, /updated soon/);
+});
+
 test('RSS regeneration requires confirmation and cancellation sends no request', async () => {
     const calls = [];
     const page = editingPage(async (url, options) => {

@@ -22,7 +22,7 @@ from src.modules.views.episodes import (
     prepare_episode_filters,
 )
 from src.settings.app import AppSettings
-from src.tests.factories import make_episode, make_podcast, make_user
+from src.tests.factories import make_episode, make_file, make_podcast, make_user
 
 
 def request_for(query: str = "") -> Request:
@@ -196,6 +196,50 @@ class TestEpisodeCreateFragment:
 
 
 class TestEpisodeDetailsController:
+    @pytest.mark.parametrize("outcome", ["accepted", "not_found", "no_source", "queue_error"])
+    async def test_refresh_cover_checks_ownership_and_reports_queue_errors(
+        self, monkeypatch: pytest.MonkeyPatch, outcome: str
+    ) -> None:
+        episode = make_episode(id=42)
+        episode.image = make_file()
+        episode.image.source_url = (
+            "https://example.test/cover.jpg" if outcome != "no_source" else ""
+        )
+        uow = create_autospec(SASessionUOW, instance=True, spec_set=True)
+        uow.session = create_autospec(AsyncSession, instance=True, spec_set=True)
+        uow.__aenter__.return_value = uow
+        repository = create_autospec(EpisodeRepository, instance=True, spec_set=True)
+        repository.first.return_value = None if outcome == "not_found" else episode
+        repository_factory = create_autospec(EpisodeRepository, return_value=repository)
+        monkeypatch.setattr(episode_views, "SASessionUOW", lambda: uow)
+        monkeypatch.setattr(episode_views, "EpisodeRepository", repository_factory)
+        enqueue = AsyncMock(
+            side_effect=RuntimeError("queue unavailable") if outcome == "queue_error" else None
+        )
+        monkeypatch.setattr(EpisodeDetailsController, "_run_task", enqueue)
+        request = MagicMock(spec=Request)
+        scope = OwnerScope(7)
+        controller = EpisodeDetailsController.__new__(EpisodeDetailsController)
+
+        if outcome == "accepted":
+            result = await EpisodeDetailsController.refresh_cover.fn(controller, 42, request, scope)
+            assert result == {"status": "accepted"}
+            enqueue.assert_awaited_once_with(
+                request.app, episode_views.DownloadEpisodeImageTask, episode_id=42, force=True
+            )
+        else:
+            with pytest.raises(HTTPException) as error:
+                await EpisodeDetailsController.refresh_cover.fn(controller, 42, request, scope)
+            assert (
+                error.value.status_code
+                == {"not_found": 404, "no_source": 409, "queue_error": 503}[outcome]
+            )
+            if outcome != "queue_error":
+                enqueue.assert_not_awaited()
+
+        repository_factory.assert_called_once_with(uow.session, scope=scope)
+        repository.first.assert_awaited_once_with(42)
+
     @pytest.mark.parametrize("missing", [False, True])
     async def test_details_pass_owned_episode_context_or_not_found(
         self, monkeypatch: pytest.MonkeyPatch, missing: bool
