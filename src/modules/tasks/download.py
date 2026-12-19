@@ -1,9 +1,11 @@
 import os.path
 import logging
+import asyncio
 from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from rq import Queue
 from yt_dlp.utils import YoutubeDLError
 
 from src.modules.utils import download
@@ -15,6 +17,7 @@ from src.modules.common.types import SystemScope
 from src.modules.db.utils import cookie_file_ctx
 from src.modules.services.dashboard import invalidate_dashboard
 from src.modules.services.progress_events import publish_progress_status
+from src.modules.services.redis import RedisClient
 from src.modules.services.storage import StorageS3
 from src.modules.tasks.base import TaskResultCode, RQTask
 from src.modules.tasks.rss import GenerateRSSTask
@@ -49,6 +52,7 @@ class DownloadEpisodeTask(RQTask):
         super().__init__(db_session)
         self._progress_targets: set[tuple[int, int]] = set()
         self._dashboard_owners: set[int] = set()
+        self._rss_podcast_ids: set[int] = set()
 
     # pylint: disable=arguments-differ
     async def run(self, episode_id: int) -> TaskResultCode:
@@ -56,6 +60,7 @@ class DownloadEpisodeTask(RQTask):
         self.storage = StorageS3()
         self._progress_targets = set()
         self._dashboard_owners = set()
+        self._rss_podcast_ids = set()
         if self._task_context is None:
             self.task_context = self._prepare_task_context(episode_id)
 
@@ -118,9 +123,8 @@ class DownloadEpisodeTask(RQTask):
             published_at=episode.created_at,
         )
         await self._update_files(episode, {"size": remote_file_size, "available": True})
-        await self._update_all_rss(episode.source_id)
-
         processing_utils.delete_file(self.tmp_audio_path)
+        await self._update_all_rss(episode.source_id)
 
         logger.info("=== [%s] DOWNLOADING total finished ===", episode.source_id)
         return TaskResultCode.SUCCESS
@@ -257,14 +261,13 @@ class DownloadEpisodeTask(RQTask):
         return result_file_size
 
     async def _update_all_rss(self, source_id: str) -> None:
-        """Regenerating rss for all podcast with requested episode (by source_id)"""
+        """Collect podcasts whose feeds need updating after the transaction commits."""
 
         logger.info("=== [%s] Updating rss for all podcast === ", source_id)
         affected_episodes = await self.episode_repository.all(source_id=source_id)
-        podcast_ids = sorted([episode.podcast_id for episode in affected_episodes])
+        podcast_ids = sorted({episode.podcast_id for episode in affected_episodes})
         logger.info("[%s] Found podcasts for rss updates: %s", source_id, podcast_ids)
-        generate_rss_task = GenerateRSSTask(db_session=self.db_session)
-        await generate_rss_task.run(*podcast_ids)
+        self._rss_podcast_ids.update(podcast_ids)
 
     async def _update_episodes(
         self, episode: Episode, *, status: EpisodeStatus, published_at: datetime | None = None
@@ -299,6 +302,18 @@ class DownloadEpisodeTask(RQTask):
             )
 
     async def after_commit(self) -> None:
+        if self._rss_podcast_ids:
+            queue = Queue(
+                name=self.settings.rq_queue_name,
+                connection=RedisClient().sync_redis,
+                default_timeout=self.settings.rq_default_timeout,
+            )
+            for podcast_id in sorted(self._rss_podcast_ids):
+                try:
+                    await asyncio.to_thread(queue.enqueue, GenerateRSSTask(), podcast_id)
+                except Exception:
+                    logger.exception("Unable to enqueue RSS generation for podcast %s", podcast_id)
+
         await invalidate_dashboard(*self._dashboard_owners)
         await publish_progress_status(self._progress_targets, self.settings.redis)
 
@@ -357,8 +372,8 @@ class UploadedEpisodeTask(DownloadEpisodeTask):
             available=True,
         )
         self._dashboard_owners.add(episode.owner_id)
-        await self._update_all_rss(episode.source_id)
         await self.uow.flush()
+        await self._update_all_rss(episode.source_id)
         logger.info("=== [%s] DOWNLOADING total finished ===", episode.source_id)
         return TaskResultCode.SUCCESS
 

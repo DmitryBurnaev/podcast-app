@@ -1,6 +1,6 @@
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, create_autospec
+from unittest.mock import ANY, AsyncMock, Mock, create_autospec
 from xml.etree import ElementTree
 
 import pytest
@@ -102,8 +102,15 @@ class TestGenerateRSSTaskGenerate:
         podcast.rss_id = None
         local_path = tmp_path / "feed.xml"
         local_path.write_text("<rss />", encoding="utf-8")
-        rss_file = make_file(id=99, type=FileType.RSS, path="rss/feed.xml")
-        task = GenerateRSSTask(db_session=MockSession())
+        rss_file = make_file(type=FileType.RSS, path="rss/feed.xml")
+        rss_file.id = None
+        session = MockSession()
+
+        async def assign_id() -> None:
+            rss_file.id = 99
+
+        session.flush.side_effect = assign_id
+        task = GenerateRSSTask(db_session=session)
         task.storage = MockStorageS3()
         task.storage.upload_file.return_value = "rss/feed.xml"
         task.file_repository = SimpleNamespace(create=AsyncMock(return_value=rss_file))
@@ -120,11 +127,14 @@ class TestGenerateRSSTaskGenerate:
             available=True,
             type=FileType.RSS,
             owner_id=podcast.owner_id,
+            access_token=ANY,
         )
         task.podcast_repository.update_by_filters.assert_awaited_once_with(
             filters={"id": podcast.id},
             value={"rss_id": rss_file.id},
         )
+        assert rss_file.id == 99
+        session.flush.assert_awaited_once_with()
 
     async def test_generate__upload_failure__returns_error(self, tmp_path: Path) -> None:
         podcast = make_podcast(id=10)

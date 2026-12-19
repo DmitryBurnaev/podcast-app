@@ -5,8 +5,9 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, timedelta
 from pathlib import Path
-from unittest.mock import create_autospec
+from unittest.mock import AsyncMock, create_autospec
 from uuid import uuid4
+from xml.etree import ElementTree
 
 import pytest
 from litestar.testing import TestClient
@@ -567,6 +568,72 @@ class TestBrowserPodcasts:
 
 
 class TestBrowserEpisodes:
+    @pytest.mark.parametrize("automatic", [False, True])
+    async def test_download_regenerates_playable_rss(
+        self,
+        browser_session: BrowserSession,
+        functional_session: AsyncSession,
+        db_podcast: Podcast,
+        mocked_rq_queue: FakeTaskQueue,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        automatic: bool,
+    ) -> None:
+        db_podcast.download_automatically = automatic
+        await functional_session.commit()
+        response = browser_session.client.post(
+            f"/web-api/podcasts/{db_podcast.id}/episodes/", json={"sourceURL": SOURCE_URL}
+        )
+        assert response.status_code == 201, response.text
+        episode_id = response.json()["id"]
+        if not automatic:
+            response = browser_session.client.put(f"/web-api/episodes/{episode_id}/download/")
+            assert response.status_code == 200, response.text
+
+        download_entry = next(
+            entry
+            for entry in mocked_rq_queue.enqueued
+            if isinstance(entry.task, DownloadEpisodeTask)
+        )
+        audio_path = tmp_path / "episode.mp3"
+        audio_path.write_bytes(b"audio")
+        monkeypatch.setattr(
+            DownloadEpisodeTask, "_download_episode", AsyncMock(return_value=audio_path)
+        )
+        monkeypatch.setattr(DownloadEpisodeTask, "_process_file", AsyncMock())
+        monkeypatch.setattr(
+            "src.modules.tasks.download.processing_utils.upload_episode",
+            AsyncMock(return_value="audio/episode.mp3"),
+        )
+        monkeypatch.setattr(
+            "src.modules.services.storage.StorageS3.get_file_size", AsyncMock(return_value=5)
+        )
+        monkeypatch.setattr(type(browser_session.settings), "tmp_rss_path", tmp_path)
+
+        assert (
+            await download_entry.task._perform_and_run(episode_id=episode_id)
+            == TaskResultCode.SUCCESS
+        )
+        rss_entries = [
+            entry for entry in mocked_rq_queue.enqueued if isinstance(entry.task, GenerateRSSTask)
+        ]
+        assert len(rss_entries) == 1
+        assert rss_entries[0].args == (db_podcast.id,)
+        assert (
+            await rss_entries[0].task._perform_and_run(*rss_entries[0].args)
+            == TaskResultCode.SUCCESS
+        )
+
+        await functional_session.refresh(db_podcast)
+        assert db_podcast.rss_id is not None
+        rss_file = await functional_session.get(File, db_podcast.rss_id)
+        assert rss_file is not None and rss_file.available and rss_file.size > 0
+        assert File.token_is_correct(rss_file.access_token)
+        feed = ElementTree.parse(tmp_path / f"{db_podcast.publish_id}.xml")
+        [item] = feed.findall("./channel/item")
+        assert item.findtext("title") == "New episode"
+        assert item.find("enclosure") is not None
+
     async def test_concurrent_creation_returns_one_episode(
         self,
         browser_session: BrowserSession,
