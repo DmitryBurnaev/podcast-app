@@ -70,8 +70,10 @@ class GenerateRSSTask(RQTask):
             rss_file_data: dict[str, CreateT] = rss_data | {
                 "type": FileType.RSS,
                 "owner_id": podcast.owner_id,
+                "access_token": File.generate_token(),
             }
             rss_file: File = await self.file_repository.create(**rss_file_data)
+            await self.db_session.flush()
             await self.podcast_repository.update_by_filters(
                 filters={"id": podcast.id},
                 value={"rss_id": rss_file.id},
