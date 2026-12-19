@@ -191,6 +191,15 @@
     <!-- modal windows place here -->
     {% endblock %}
     {{ modal_action() }}
+    <dialog id="coverConfirmModal" data-modal aria-labelledby="cover-confirm-title" class="rss-confirm-dialog bg-slate-800 rounded-lg border border-slate-700 w-full max-w-md shadow-xl p-6 text-slate-300">
+        <h3 id="cover-confirm-title" class="text-lg font-semibold text-white">Refresh episode cover?</h3>
+        <p class="mt-4 text-sm">Download the episode cover again?</p>
+        <div data-feedback data-operation-feedback hidden role="status" aria-live="polite"></div>
+        <div class="flex justify-end gap-3 border-t border-slate-700 pt-4 mt-4">
+            <button type="button" data-action="cancel-cover-confirm" class="px-4 py-2 text-slate-300 hover:text-white">Cancel</button>
+            <button type="button" data-action="confirm-cover" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg">Download / refresh cover</button>
+        </div>
+    </dialog>
     <dialog id="rssConfirmModal" data-modal aria-labelledby="rss-confirm-title" class="rss-confirm-dialog bg-slate-800 rounded-lg border border-slate-700 w-full max-w-md shadow-xl p-6 text-slate-300">
         <h3 id="rss-confirm-title" class="text-lg font-semibold text-white">Regenerate RSS?</h3>
         <p class="mt-4 text-sm">Regenerate the RSS feed for this podcast?</p>

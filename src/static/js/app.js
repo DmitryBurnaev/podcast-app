@@ -864,6 +864,28 @@
                     });
                 break;
             }
+            case 'refresh-cover': {
+                const dialog = byId('coverConfirmModal');
+                dialog.dataset.id = String(id);
+                feedback(dialog, '');
+                dialog.showModal();
+                break;
+            }
+            case 'cancel-cover-confirm':
+                if (byId('coverConfirmModal').dataset.busy !== 'true') byId('coverConfirmModal').close();
+                break;
+            case 'confirm-cover': {
+                const dialog = byId('coverConfirmModal');
+                const episodeId = Number(dialog.dataset.id);
+                if (!Number.isSafeInteger(episodeId) || episodeId < 1) break;
+                await mutate(`cover:${episodeId}`, dialog, 'Starting cover refresh…',
+                    () => request(`/episodes/${episodeId}/cover/refresh/`, {method: 'POST'}),
+                    async () => {
+                        dialog.close();
+                        feedback(byId('cover-feedback'), 'Cover refresh started. It will be updated soon.');
+                    });
+                break;
+            }
             case 'generate-rss': {
                 const dialog = byId('rssConfirmModal');
                 dialog.dataset.id = String(id);

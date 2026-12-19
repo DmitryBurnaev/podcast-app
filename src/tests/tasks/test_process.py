@@ -32,6 +32,65 @@ class TestBaseEpisodePostProcessTask:
 
 
 class TestDownloadEpisodeImageTask:
+    async def test_run_passes_force_to_cover_processing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("src.modules.tasks.process.StorageS3", MockStorageS3)
+        task = DownloadEpisodeImageTask(db_session=MockSession())
+        perform = AsyncMock(return_value=TaskResultCode.SUCCESS)
+        monkeypatch.setattr(task, "perform_run", perform)
+
+        result = await task.run(episode_id=42, force=True)
+
+        assert result == TaskResultCode.SUCCESS
+        perform.assert_awaited_once_with(42, force=True)
+
+    async def test_force_refreshes_existing_cover_and_persists_new_path(
+        self, app_settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        episode = make_episode()
+        episode.image = make_file(
+            type=MediaType.IMAGE,
+            path=f"{app_settings.s3.bucket_images_path}old.jpg",
+        )
+        episode.image.source_url = "https://example.test/cover.jpg"
+        task = DownloadEpisodeImageTask(db_session=MockSession())
+        task.episode_repository = SimpleNamespace(all=AsyncMock(return_value=[episode]))
+        task.file_repository = SimpleNamespace(update=AsyncMock())
+        task.storage = MockStorageS3()
+        task.storage.upload_file.return_value = "images/episodes/new.jpg"
+        monkeypatch.setattr(
+            task, "_download_and_crop_image", AsyncMock(return_value=tmp_path / "cover.jpg")
+        )
+        monkeypatch.setattr("src.modules.tasks.process.get_file_size", Mock(return_value=321))
+
+        result = await task.perform_run(episode_id=1, force=True)
+
+        assert result == TaskResultCode.SUCCESS
+        task.storage.upload_file.assert_awaited_once()
+        assert task.storage.upload_file.await_args.kwargs["filename"] != "old.jpg"
+        task.file_repository.update.assert_awaited_once_with(
+            instance=episode.image,
+            path="images/episodes/new.jpg",
+            available=True,
+            public=False,
+            size=321,
+        )
+
+    async def test_failed_forced_refresh_preserves_existing_cover(self) -> None:
+        episode = make_episode()
+        episode.image = make_file(type=MediaType.IMAGE, path="images/old.jpg")
+        episode.image.source_url = "https://example.test/cover.jpg"
+        task = DownloadEpisodeImageTask(db_session=MockSession())
+        task.episode_repository = SimpleNamespace(all=AsyncMock(return_value=[episode]))
+        task.file_repository = SimpleNamespace(update=AsyncMock())
+        task._download_and_crop_image = AsyncMock(return_value=None)
+
+        result = await task.perform_run(episode_id=1, force=True)
+
+        assert result == TaskResultCode.ERROR
+        task.file_repository.update.assert_not_awaited()
+
     async def test_perform_run__no_episodes__ok(self) -> None:
         task = DownloadEpisodeImageTask(db_session=MockSession())
         task.episode_repository = SimpleNamespace(all=AsyncMock(return_value=[]))

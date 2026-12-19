@@ -8,7 +8,7 @@ from litestar.di import NamedDependency
 from litestar.exceptions import HTTPException, NotFoundException
 from litestar.params import FromPath, FromQuery
 from litestar.response import Response, Template
-from litestar.status_codes import HTTP_201_CREATED
+from litestar.status_codes import HTTP_201_CREATED, HTTP_202_ACCEPTED
 from pydantic import ValidationError
 
 from src.modules.common.constants import EpisodeStatus
@@ -19,9 +19,11 @@ from src.modules.db.repositories import EpisodeRepository, PodcastRepository
 from src.modules.schemas.episodes import EpisodeCreateNestedSchema, EpisodeCreateSchema
 from src.modules.services.episodes_operations import PodcastEpisodeOperations
 from src.modules.services.task_queue import TaskQueueApp
+from src.modules.tasks import DownloadEpisodeImageTask
 from src.modules.utils.common import cut_string
 from src.modules.views.base import BaseViewController
 from src.modules.views.covers import CoverController
+from src.modules.web_api.base import guard_browser_mutation
 from src.settings.app import AppSettings
 
 logger = logging.getLogger(__name__)
@@ -145,6 +147,38 @@ class EpisodesController(BaseViewController):
 
 
 class EpisodeDetailsController(BaseViewController):
+    @post(
+        "/episodes/{episode_id:int}/cover/refresh/",
+        status_code=HTTP_202_ACCEPTED,
+        guards=[guard_browser_mutation],
+    )
+    async def refresh_cover(
+        self,
+        episode_id: FromPath[int],
+        request: AppRequest,
+        user_scope: NamedDependency[OwnerScope],
+    ) -> dict[str, str]:
+        """Enqueue a cover download for an episode owned by the current user."""
+        async with SASessionUOW() as uow:
+            episode = await EpisodeRepository(uow.session, scope=user_scope).first(episode_id)
+            if episode is None:
+                raise NotFoundException(f"Episode with id {episode_id} not found")
+            if episode.image is None or not episode.image.source_url:
+                raise HTTPException(status_code=409, detail="Episode cover has no source URL.")
+
+        try:
+            await self._run_task(
+                cast(TaskQueueApp, request.app),
+                DownloadEpisodeImageTask,
+                episode_id=episode_id,
+                force=True,
+            )
+        except Exception as exc:
+            logger.exception("Unable to enqueue cover refresh for episode %s", episode_id)
+            raise HTTPException(status_code=503, detail="Unable to start cover refresh.") from exc
+
+        return {"status": "accepted"}
+
     @get("/episodes/{episode_id:int}/")
     async def get_detail(
         self,

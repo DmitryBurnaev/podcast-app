@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from pathlib import Path
+from typing import Any
 
 from src.settings.app import get_app_settings, AppSettings
 from src.modules.db.models import File, Episode
@@ -23,21 +24,21 @@ class BaseEpisodePostProcessTask(RQTask):
     MAX_UPLOAD_ATTEMPT = 5
 
     # pylint: disable=arguments-differ
-    async def run(self, episode_id: int) -> TaskResultCode:
+    async def run(self, episode_id: int, **kwargs: Any) -> TaskResultCode:
         """Prepare post-processing dependencies and run the episode task."""
         self.storage = StorageS3()
         self.episode_repository = EpisodeRepository(self.db_session, scope=SystemScope.ALL)
         self.file_repository = FileRepository(self.db_session, scope=SystemScope.ALL)
 
         try:
-            code = await self.perform_run(episode_id)
+            code = await self.perform_run(episode_id, **kwargs)
         except Exception as exc:
             logger.exception("Unable to process episode: episode %s | error: %r", episode_id, exc)
             return TaskResultCode.ERROR
 
         return code
 
-    async def perform_run(self, episode_id: int) -> TaskResultCode:
+    async def perform_run(self, episode_id: int, **kwargs: Any) -> TaskResultCode:
         """Run concrete episode post-processing logic."""
         raise NotImplementedError()
 
@@ -45,7 +46,9 @@ class BaseEpisodePostProcessTask(RQTask):
 class DownloadEpisodeImageTask(BaseEpisodePostProcessTask):
     """Allows fetching episodes image (cover), prepare them and upload to S3"""
 
-    async def perform_run(self, episode_id: int) -> TaskResultCode:
+    async def perform_run(
+        self, episode_id: int, *, force: bool = False, **kwargs: Any
+    ) -> TaskResultCode:
         """Download, crop, upload, and persist episode cover images."""
         filter_kwargs = {}
         if episode_id:
@@ -59,16 +62,28 @@ class DownloadEpisodeImageTask(BaseEpisodePostProcessTask):
         settings: AppSettings = get_app_settings()
         for index, episode in enumerate(episodes, start=1):
             logger.info("=== Episode %i from %i ===", index, episodes_count)
-            image: File = episode.image
-            if image.path.startswith(settings.s3.bucket_images_path):
+            image: File | None = episode.image
+            if image is None:
+                logger.warning("Episode %s has no cover source", episode.id)
+                return TaskResultCode.ERROR
+
+            if not force and image.path.startswith(settings.s3.bucket_images_path):
                 logger.info("Skip episode %i | image URL: %s", episode.id, episode.image_url)
                 continue
+
+            if force and not image.source_url:
+                logger.warning("Episode %s has no cover source", episode.id)
+                return TaskResultCode.ERROR
 
             if tmp_path := await self._download_and_crop_image(episode):
                 remote_path = await self._upload_cover(episode, tmp_path)
                 available = True
                 size = get_file_size(tmp_path)
             else:
+                if force:
+                    logger.warning("Unable to refresh cover for episode %s", episode.id)
+                    return TaskResultCode.ERROR
+
                 remote_path, available, size = "", False, None
 
             logger.info("Saving new image URL: episode %s | remote %s", episode.id, remote_path)
@@ -113,7 +128,7 @@ class DownloadEpisodeImageTask(BaseEpisodePostProcessTask):
 
 class ApplyMetadataEpisodeTask(BaseEpisodePostProcessTask):
 
-    async def perform_run(self, episode_id: int) -> TaskResultCode:
+    async def perform_run(self, episode_id: int, **kwargs: Any) -> TaskResultCode:
         """Apply chapter metadata to the episode audio file."""
         # getting episode from DB
         episode = await self.episode_repository.first(episode_id)

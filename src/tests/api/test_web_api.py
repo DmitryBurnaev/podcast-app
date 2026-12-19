@@ -28,7 +28,7 @@ from src.modules.db.models.media import MediaType
 from src.modules.db.models.podcasts import EpisodeStatus
 from src.modules.db.repositories import EpisodeRepository, FileRepository
 from src.modules.services import podcasts_operations
-from src.modules.tasks import DownloadEpisodeTask, GenerateRSSTask
+from src.modules.tasks import DownloadEpisodeImageTask, DownloadEpisodeTask, GenerateRSSTask
 from src.modules.tasks.base import TaskResultCode
 from src.modules.utils.common import SourceMediaInfo, utcnow
 from src.settings.app import AppSettings
@@ -904,6 +904,75 @@ class TestBrowserEpisodes:
             json={"title": "Forbidden"} if method == "patch" else None,
         )
         assert response.status_code == 404, response.text
+
+
+class TestBrowserCoverRefresh:
+    async def test_only_owner_can_enqueue_and_errors_do_not_enqueue(
+        self,
+        browser_session: BrowserSession,
+        functional_session: AsyncSession,
+        db_user: User,
+        db_podcast: Podcast,
+        mocked_rq_queue: FakeTaskQueue,
+    ) -> None:
+        episode = await add_episode(functional_session, db_user, db_podcast)
+        image = File(
+            owner_id=db_user.id,
+            type=MediaType.IMAGE,
+            path="images/old.jpg",
+            source_url="https://example.test/cover.jpg",
+            access_token=File.generate_token(),
+            size=10,
+            available=True,
+        )
+        functional_session.add(image)
+        await functional_session.flush()
+        episode.image_id = image.id
+        other = User(email="cover-other@podcast.example", password="hash", is_active=True)
+        functional_session.add(other)
+        await functional_session.commit()
+        foreign = await add_episode(functional_session, other, db_podcast)
+        foreign.image_id = image.id
+        await functional_session.commit()
+        client = browser_session.client
+
+        assert client.post(f"/episodes/{foreign.id}/cover/refresh/").status_code == 404
+        assert not mocked_rq_queue.enqueued
+        response = client.post(f"/episodes/{episode.id}/cover/refresh/")
+        assert response.status_code == 202, response.text
+        job = mocked_rq_queue.enqueued[-1]
+        assert isinstance(job.task, DownloadEpisodeImageTask)
+        assert job.kwargs["episode_id"] == episode.id
+        assert job.kwargs["force"] is True
+
+        mocked_rq_queue.error = RuntimeError("private queue detail")
+        failure = client.post(f"/episodes/{episode.id}/cover/refresh/")
+        assert failure.status_code == 503
+        assert "private queue detail" not in failure.text
+        assert len(mocked_rq_queue.enqueued) == 1
+        client.cookies.clear()
+        unauthenticated = client.post(
+            f"/episodes/{episode.id}/cover/refresh/", follow_redirects=False
+        )
+        assert unauthenticated.status_code == 302
+        assert unauthenticated.headers["location"] == "/login"
+        assert len(mocked_rq_queue.enqueued) == 1
+
+    async def test_cross_origin_refresh_is_rejected(
+        self,
+        browser_session: BrowserSession,
+        db_podcast: Podcast,
+        db_user: User,
+        functional_session: AsyncSession,
+        mocked_rq_queue: FakeTaskQueue,
+    ) -> None:
+        episode = await add_episode(functional_session, db_user, db_podcast)
+        response = browser_session.client.post(
+            f"/episodes/{episode.id}/cover/refresh/",
+            headers={"Origin": "https://foreign.example"},
+        )
+        assert response.status_code == 403
+        assert not mocked_rq_queue.enqueued
 
 
 class TestBrowserProgressAndRSS:

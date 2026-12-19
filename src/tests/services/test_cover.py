@@ -11,6 +11,25 @@ from src.tests.factories import make_file
 
 
 class TestCoverServiceCache:
+    async def test_new_storage_path_loads_new_cover_instead_of_stale_cache(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        settings = SimpleNamespace(media_cache_dir=tmp_path)
+        monkeypatch.setattr("src.modules.services.cover.get_app_settings", lambda: settings)
+        file_obj = make_file(type=MediaType.IMAGE, path="images/old.jpg", hash="")
+
+        async def download(source: str, path: Path, label: str) -> None:
+            path.write_bytes(source.encode())
+
+        monkeypatch.setattr(CoverService, "_download_from_s3", staticmethod(download))
+        old = await CoverService().get_or_download(file_obj, "episodes", "cover")
+        file_obj.path = "images/new.jpg"
+        new = await CoverService().get_or_download(file_obj, "episodes", "cover")
+
+        assert old != new
+        assert old.read_bytes() == b"images/old.jpg"
+        assert new.read_bytes() == b"images/new.jpg"
+
     def test_cache_key_and_ext__uses_path_first(self) -> None:
         file_obj = make_file(type=MediaType.IMAGE, path="images/cover.PNG")
         file_obj.source_url = "https://example.com/fallback.jpg"
