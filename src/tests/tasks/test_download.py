@@ -9,8 +9,10 @@ from src.modules.common.constants import EpisodeStatus, SourceType
 from src.modules.common.exceptions import DownloadingInterrupted, UserCancellationError
 from src.modules.tasks.base import TaskResultCode
 from src.modules.tasks.download import DownloadEpisodeTask, UploadedEpisodeTask
+from src.modules.tasks.rss import GenerateRSSTask
 from src.modules.db.models import Episode
 from src.tests.factories import make_episode, make_file, make_podcast
+from src.tests.fakes import FakeTaskQueue
 from src.tests.mocks import MockSession, MockStorageS3, MockUOW
 
 
@@ -222,7 +224,7 @@ class TestDownloadEpisodeTaskSteps:
         task._update_episodes.assert_awaited_once_with(episode, status=EpisodeStatus.ERROR)
         task._update_files.assert_not_awaited()
 
-    async def test_update_all_rss__regenerates_sorted_podcast_ids(
+    async def test_update_all_rss__collects_unique_podcast_ids(
         self,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -232,19 +234,63 @@ class TestDownloadEpisodeTaskSteps:
                 return_value=[
                     make_episode(podcast_id=2),
                     make_episode(podcast_id=1),
+                    make_episode(podcast_id=1),
                 ]
             )
         )
-        generate_rss_task = SimpleNamespace(run=AsyncMock())
-        monkeypatch.setattr(
-            "src.modules.tasks.download.GenerateRSSTask",
-            Mock(return_value=generate_rss_task),
-        )
-
         await task._update_all_rss("source")
 
         task.episode_repository.all.assert_awaited_once_with(source_id="source")
-        generate_rss_task.run.assert_awaited_once_with(1, 2)
+        assert task._rss_podcast_ids == {1, 2}
+
+    @pytest.mark.parametrize("fails", [False, True])
+    async def test_download_queues_rss_only_after_successful_commit(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fails: bool
+    ) -> None:
+        episode = _episode_with_audio(podcast_id=42)
+        session = MockSession()
+        queue = FakeTaskQueue()
+        task = DownloadEpisodeTask()
+        repository = SimpleNamespace(
+            get=AsyncMock(return_value=episode),
+            all=AsyncMock(return_value=[episode]),
+            update_progress_status=AsyncMock(return_value=set()),
+        )
+        monkeypatch.setattr("src.modules.tasks.base.SASessionUOW", lambda: MockUOW(session))
+        monkeypatch.setattr(
+            "src.modules.tasks.download.EpisodeRepository", Mock(return_value=repository)
+        )
+        monkeypatch.setattr("src.modules.tasks.download.FileRepository", Mock())
+        monkeypatch.setattr("src.modules.tasks.download.StorageS3", MockStorageS3)
+        monkeypatch.setattr("src.modules.tasks.download.Queue", Mock(return_value=queue))
+        monkeypatch.setattr("src.modules.tasks.download.invalidate_dashboard", AsyncMock())
+        monkeypatch.setattr("src.modules.tasks.download.publish_progress_status", AsyncMock())
+        monkeypatch.setattr(task, "_save_job_id", AsyncMock())
+        monkeypatch.setattr(task, "_check_is_needed", AsyncMock())
+        monkeypatch.setattr(task, "_remove_unfinished", AsyncMock())
+        monkeypatch.setattr(task, "_update_episodes", AsyncMock())
+        monkeypatch.setattr(task, "_update_files", AsyncMock())
+        monkeypatch.setattr(task, "_download_episode", AsyncMock(return_value=tmp_path / "audio"))
+        monkeypatch.setattr(task, "_process_file", AsyncMock())
+        monkeypatch.setattr(
+            task,
+            "_upload_file",
+            AsyncMock(side_effect=RuntimeError("failure") if fails else None, return_value=123),
+        )
+        monkeypatch.setattr("src.modules.tasks.download.processing_utils.delete_file", Mock())
+
+        def verify_commit(*args: object, **kwargs: object) -> object:
+            session.commit.assert_awaited()
+            return FakeTaskQueue.enqueue(queue, *args, **kwargs)
+
+        monkeypatch.setattr(queue, "enqueue", verify_commit)
+        result = await task._perform_and_run(episode.id)
+
+        assert result == (TaskResultCode.ERROR if fails else TaskResultCode.SUCCESS)
+        assert len(queue.enqueued) == (0 if fails else 1)
+        if not fails:
+            assert isinstance(queue.enqueued[0].task, GenerateRSSTask)
+            assert queue.enqueued[0].args == (42,)
 
 
 class TestUploadedEpisodeTask:
@@ -304,6 +350,7 @@ class TestUploadedEpisodeTask:
             available=True,
         )
         task.db_session.flush.assert_awaited_once_with()
+        task._update_all_rss.assert_awaited_once_with(episode.source_id)
 
     async def test_copy_file__failure__marks_episode_error(
         self, monkeypatch: pytest.MonkeyPatch
