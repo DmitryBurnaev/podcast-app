@@ -51,9 +51,12 @@ logger = logging.getLogger(__name__)
 
 
 class PodcastOperations:
+    """Manage owned podcasts and their background RSS generation."""
+
     async def rss_task_status(
         self, podcast_id: int, user_scope: OwnerScope
     ) -> PodcastTaskStatusResponse:
+        """Return the latest RSS job status for an owned podcast."""
         async with SASessionUOW() as uow:
             await self._get_owned_podcast(
                 PodcastRepository(uow.session, scope=user_scope), podcast_id
@@ -69,6 +72,7 @@ class PodcastOperations:
         except NoSuchJobError:
             return PodcastTaskStatusResponse(job_id=job_id, status="unknown")
         except Exception as exc:
+            logger.exception("Unable to read RSS generation status for podcast %s", podcast_id)
             raise APIError(
                 message="Unable to read RSS generation status.", status_code=503
             ) from exc
@@ -351,6 +355,7 @@ class PodcastOperations:
             )
             await asyncio.to_thread(queue.enqueue, task, *args, **kwargs)
         except Exception as exc:
+            logger.exception("Unable to enqueue RSS generation for podcast %s", args[0])
             try:
                 await store_notification(notification.model_copy(update={"status": "error"}))
             except Exception:

@@ -186,6 +186,8 @@ async def progress_events(
 
 
 class ProgressEventsController(BaseViewController):
+    """Serve the authenticated owner's background progress stream."""
+
     @get("/episodes/progress/events/")
     async def events(
         self,
@@ -194,4 +196,5 @@ class ProgressEventsController(BaseViewController):
         settings: NamedDependency[AppSettings],
         episode_id: FromQuery[int | None] = None,
     ) -> ServerSentEvent:
+        """Open an SSE stream for episode progress and task notifications."""
         return ServerSentEvent(progress_events(request, user_scope, settings, episode_id))

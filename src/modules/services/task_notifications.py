@@ -20,6 +20,8 @@ NOTIFICATION_TTL = 24 * 60 * 60
 
 
 class TaskNotification(BaseModel):
+    """Describe one owner's background task run and its latest state."""
+
     id: str
     owner_id: int
     kind: Literal["rss", "cover", "episode"]
@@ -32,6 +34,7 @@ class TaskNotification(BaseModel):
 def new_notification(
     owner_id: int, kind: Literal["rss", "cover", "episode"], resource_id: int, job_id: str
 ) -> TaskNotification:
+    """Create a distinct queued notification for a background task run."""
     return TaskNotification(
         id=uuid4().hex,
         owner_id=owner_id,
@@ -65,6 +68,7 @@ async def store_notification(notification: TaskNotification) -> None:
 
 
 async def owner_notifications(owner_id: int) -> list[TaskNotification]:
+    """Restore an owner's recent task states and reconcile terminal RQ results."""
     redis = RedisClient().async_redis
     owner_key = f"task-notifications:owner:{owner_id}"
     ids = await redis.zrangebyscore(

@@ -49,6 +49,8 @@ logger = logging.getLogger(__name__)
 
 
 class EpisodeOperationHelpers:
+    """Share ownership and background queue helpers for episode operations."""
+
     @staticmethod
     async def _mark_queue_failure(episode_id: int, user_scope: OwnerScope) -> None:
         async with SASessionUOW() as uow:
@@ -110,6 +112,7 @@ class EpisodeOperationHelpers:
 
 
 class PodcastEpisodeOperations(EpisodeOperationHelpers):
+    """Manage episodes within an owned podcast."""
 
     async def get_list(
         self,
@@ -206,6 +209,7 @@ class PodcastEpisodeOperations(EpisodeOperationHelpers):
                     download_queued = True
                 await self._run_task(queue, tasks.DownloadEpisodeImageTask, episode_id=episode.id)
             except Exception as exc:
+                logger.exception("Unable to enqueue background tasks for episode %s", episode.id)
                 if podcast.download_automatically and not download_queued:
                     await self._mark_queue_failure(episode.id, user_scope)
                 raise APIError(
@@ -344,6 +348,7 @@ class PodcastEpisodeOperations(EpisodeOperationHelpers):
 
 
 class EpisodeOperations(EpisodeOperationHelpers):
+    """Manage owned episodes and their processing lifecycle."""
 
     async def get_list(
         self,
@@ -464,6 +469,7 @@ class EpisodeOperations(EpisodeOperationHelpers):
                 queue, task_class, episode_id=episode.id, notification=notification
             )
         except Exception as exc:
+            logger.exception("Unable to enqueue processing for episode %s", episode.id)
             await self._mark_queue_failure(episode.id, user_scope)
             raise APIError(message="Unable to start episode processing.", status_code=503) from exc
         return EpisodeResponse.model_validate(episode)

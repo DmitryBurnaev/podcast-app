@@ -801,6 +801,7 @@ class TestBrowserEpisodes:
         db_user: User,
         db_podcast: Podcast,
         mocked_rq_queue: FakeTaskQueue,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         episode = await add_episode(functional_session, db_user, db_podcast)
         mocked_rq_queue.error = RuntimeError("private queue detail")
@@ -808,6 +809,8 @@ class TestBrowserEpisodes:
         response = browser_session.client.put(url)
         assert response.status_code == 503
         assert "private queue detail" not in response.text
+        assert f"Unable to enqueue processing for episode {episode.id}" in caplog.text
+        assert "RuntimeError: private queue detail" in caplog.text
         await functional_session.refresh(episode)
         assert episode.status == EpisodeStatus.ERROR
         mocked_rq_queue.error = None
@@ -1067,12 +1070,18 @@ class TestBrowserProgressAndRSS:
         assert not mocked_rq_queue.enqueued
 
     def test_rss_queue_failure_returns_safe_error(
-        self, browser_session: BrowserSession, db_podcast: Podcast, mocked_rq_queue: FakeTaskQueue
+        self,
+        browser_session: BrowserSession,
+        db_podcast: Podcast,
+        mocked_rq_queue: FakeTaskQueue,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         mocked_rq_queue.error = RuntimeError("private queue detail")
         response = browser_session.client.put(f"/web-api/podcasts/{db_podcast.id}/generate-rss/")
         assert response.status_code == 503
         assert "private queue detail" not in response.text
+        assert f"Unable to enqueue RSS generation for podcast {db_podcast.id}" in caplog.text
+        assert "RuntimeError: private queue detail" in caplog.text
 
     def test_mismatched_rss_job_is_not_reported(
         self, browser_session: BrowserSession, db_podcast: Podcast, monkeypatch: pytest.MonkeyPatch

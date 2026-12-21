@@ -1,6 +1,8 @@
 import enum
 import asyncio
 import logging
+from collections.abc import Iterator
+from typing import Any
 
 from rq.job import Job
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +17,8 @@ logger = logging.getLogger(__name__)
 
 
 class TaskResultCode(enum.StrEnum):
+    """Outcome codes returned by background tasks."""
+
     SUCCESS = "SUCCESS"
     SKIP = "SKIP"
     ERROR = "ERROR"
@@ -25,21 +29,22 @@ class TaskResultCode(enum.StrEnum):
 class RQTask:
     """Base class for RQ tasks implementation."""
 
-    def __init__(self, db_session: AsyncSession | None = None):
+    def __init__(self, db_session: AsyncSession | None = None) -> None:
         self._db_session: AsyncSession | None = db_session
         self._uow: SASessionUOW | None = None
         self._task_context: TaskContext | None = None
         self.settings: AppSettings = get_app_settings()
         self.notification: TaskNotification | None = None
 
-    async def run(self, *args, **kwargs):
-        """We need to override this method to implement main task logic"""
+    async def run(self, *args: Any, **kwargs: Any) -> TaskResultCode:
+        """Execute task-specific work inside the active transaction."""
         raise NotImplementedError
 
     async def after_commit(self) -> None:
         """Publish effects that depend on the task transaction being visible."""
 
-    def __call__(self, *args, **kwargs) -> TaskResultCode:
+    def __call__(self, *args: Any, **kwargs: Any) -> TaskResultCode:
+        """Run the task with its database lifecycle and publish its result."""
         logger.info("==== STARTED task %s ====", self.name)
 
         # RQ runs each job in asyncio.run(); async engine must bind to that loop, not the
@@ -50,6 +55,7 @@ class RQTask:
                 await initialize_database()
                 result = await self._perform_and_run(*args, **kwargs)
             except Exception:
+                logger.exception("Unable to execute task %s", self.name)
                 await self._notify("error")
                 raise
             else:
@@ -76,7 +82,7 @@ class RQTask:
         except Exception:
             logger.exception("Unable to persist background task notification")
 
-    def __eq__(self, other):
+    def __eq__(self, other: object) -> bool:
         """Can be used for test's simplify"""
         return isinstance(other, self.__class__) and self.__class__ == other.__class__
 
@@ -142,25 +148,25 @@ class RQTask:
         self._task_context = value
 
     @property
-    def name(self):
+    def name(self) -> str:
         """Return the task class name used in logs and job ids."""
         return self.__class__.__name__
 
     @classmethod
-    def get_subclasses(cls):
+    def get_subclasses(cls) -> Iterator[type["RQTask"]]:
         """Yield all recursive task subclasses."""
         for subclass in cls.__subclasses__():
             yield from subclass.get_subclasses()
             yield subclass
 
     @classmethod
-    def get_job_id(cls, *task_args, **task_kwargs) -> str:
+    def get_job_id(cls, *task_args: Any, **task_kwargs: Any) -> str:
         """Build a deterministic RQ job id for task arguments."""
         kw_pairs = [f"{key}_{value}" for key, value in task_kwargs.items()]
         return f"{cls.__name__.lower()}_{'_'.join(map(str, task_args))}_{'_'.join(kw_pairs)}_"
 
     @classmethod
-    def cancel_task(cls, *task_args, **task_kwargs) -> None:
+    def cancel_task(cls, *task_args: Any, **task_kwargs: Any) -> None:
         """Cancel a queued or running RQ job for task arguments."""
         job_id = cls.get_job_id(*task_args, **task_kwargs)
         logger.warning("Trying to cancel task %s", job_id)
