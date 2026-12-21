@@ -13,7 +13,7 @@
     <script src="/static/js/htmx.2.0.8.min.js" defer></script>
     <link rel="stylesheet" href="/static/css/podcast-app.css?v=25">
     <script src="/static/js/http.js?v=2" defer></script>
-    <script src="/static/js/app.js?v=21" defer></script>
+    <script src="/static/js/app.js?v=22" defer></script>
     {% endblock %}
 </head>
 {% from "snippets/icons.html" import
@@ -48,7 +48,7 @@
 %}
 {% from "snippets/modals.html" import modal_add_podcast, modal_add_episode, modal_action %}
 
-<body class="app-page bg-slate-900 min-h-screen">
+<body class="app-page bg-slate-900 min-h-screen" data-authenticated="{{ 'true' if is_authenticated else 'false' }}">
     {% block body %}
     <div class="app-shell flex overflow-hidden">
         <!-- Left Sidebar -->

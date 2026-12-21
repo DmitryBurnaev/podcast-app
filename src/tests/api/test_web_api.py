@@ -1108,8 +1108,12 @@ class TestBrowserProgressAndRSS:
     ) -> None:
         response = browser_session.client.put(f"/web-api/podcasts/{db_podcast.id}/generate-rss/")
         assert response.status_code == 200, response.text
-        assert response.json()["job_id"] == GenerateRSSTask.get_job_id(db_podcast.id)
+        first_id = response.json()["job_id"]
+        assert first_id == mocked_rq_queue.enqueued[-1].kwargs["job_id"]
         assert mocked_rq_queue.enqueued[-1].args == (db_podcast.id,)
+        second = browser_session.client.put(f"/web-api/podcasts/{db_podcast.id}/generate-rss/")
+        assert second.status_code == 200
+        assert second.json()["job_id"] != first_id
 
     @pytest.mark.parametrize(
         "state,outcome,expected",

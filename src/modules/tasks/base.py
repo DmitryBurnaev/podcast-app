@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.modules.db import SASessionUOW, close_database, initialize_database
 from src.modules.services.redis import RedisClient, close_async_redis_connection
+from src.modules.services.task_notifications import TaskNotification, store_notification
 from src.modules.utils.processing import TaskContext
 from src.settings.app import AppSettings, get_app_settings
 
@@ -29,6 +30,7 @@ class RQTask:
         self._uow: SASessionUOW | None = None
         self._task_context: TaskContext | None = None
         self.settings: AppSettings = get_app_settings()
+        self.notification: TaskNotification | None = None
 
     async def run(self, *args, **kwargs):
         """We need to override this method to implement main task logic"""
@@ -43,9 +45,20 @@ class RQTask:
         # RQ runs each job in asyncio.run(); async engine must bind to that loop, not the
         # worker's outer lifespan loop (see worker.py DbStartMode.VERIFY).
         async def _run_with_db() -> TaskResultCode:
-            await initialize_database()
+            await self._notify("running")
             try:
-                return await self._perform_and_run(*args, **kwargs)
+                await initialize_database()
+                result = await self._perform_and_run(*args, **kwargs)
+            except Exception:
+                await self._notify("error")
+                raise
+            else:
+                status = {
+                    TaskResultCode.SUCCESS: "success",
+                    TaskResultCode.CANCEL: "cancelled",
+                }.get(result, "error")
+                await self._notify(status)
+                return result
             finally:
                 await close_database()
                 await close_async_redis_connection()
@@ -53,6 +66,15 @@ class RQTask:
         finish_code = asyncio.run(_run_with_db())
         logger.info("==== SUCCESS task %s | code %s ====", self.name, finish_code)
         return finish_code
+
+    async def _notify(self, status: str) -> None:
+        if self.notification is None:
+            return
+        try:
+            updated = self.notification.model_copy(update={"status": status})
+            await store_notification(updated)
+        except Exception:
+            logger.exception("Unable to persist background task notification")
 
     def __eq__(self, other):
         """Can be used for test's simplify"""

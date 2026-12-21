@@ -1,7 +1,8 @@
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
+import json
 from typing import cast
-from unittest.mock import MagicMock, create_autospec
+from unittest.mock import AsyncMock, MagicMock, create_autospec
 
 import pytest
 from jinja2 import Template
@@ -16,6 +17,7 @@ from src.modules.schemas.progress import StreamEpisode, StreamProgress
 from src.modules.services.progress import ProgressOperations
 from src.modules.services.progress_events import ProgressStatusChanged, owner_progress_channel
 from src.modules.services.redis import RedisClient
+from src.modules.services.task_notifications import new_notification
 from src.modules.views import progress as progress_view
 from src.settings.app import AppSettings
 
@@ -70,6 +72,7 @@ def _stream(
     request.app.template_engine.get_template.return_value = template
     monkeypatch.setattr(progress_view, "RedisClient", lambda: redis)
     monkeypatch.setattr(progress_view, "ProgressOperations", lambda: operations)
+    monkeypatch.setattr(progress_view, "owner_notifications", AsyncMock(return_value=[]))
     monkeypatch.setattr(progress_view, "monotonic", lambda: clock.now)
     return (
         progress_view.progress_events(cast(AppRequest, request), SCOPE, settings, episode_id),
@@ -79,6 +82,43 @@ def _stream(
 
 
 class TestProgressEvents:
+    async def test_task_snapshot_and_live_events_are_scoped_to_owner(
+        self, monkeypatch: pytest.MonkeyPatch, app_settings: AppSettings
+    ) -> None:
+        own = new_notification(17, "cover", 2, "job")
+        foreign = new_notification(18, "cover", 3, "other")
+        clock = StreamClock(
+            [
+                (
+                    1,
+                    {
+                        "data": json.dumps(
+                            {"type": "task_notification", "notification": foreign.model_dump()}
+                        )
+                    },
+                ),
+                (
+                    2,
+                    {
+                        "data": json.dumps(
+                            {"type": "task_notification", "notification": own.model_dump()}
+                        )
+                    },
+                ),
+            ]
+        )
+        events, _, _ = _stream(monkeypatch, app_settings, clock, [[]])
+        monkeypatch.setattr(progress_view, "owner_notifications", AsyncMock(return_value=[own]))
+
+        snapshot = await anext(events)
+        live = await anext(events)
+        await events.aclose()
+
+        assert snapshot.event == "task-snapshot"
+        assert json.loads(snapshot.data)["id"] == own.id
+        assert live.event == "task"
+        assert json.loads(live.data)["owner_id"] == 17
+
     @pytest.mark.parametrize("path", ["/episodes/progress/events/", "/episodes/more/"])
     def test_browser_routes_require_session(
         self, auth_required_client: TestClient[PodcastApp], path: str

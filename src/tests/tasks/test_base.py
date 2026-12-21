@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from src.modules.tasks.base import RQTask, TaskResultCode
+from src.modules.services.task_notifications import new_notification
 from src.settings.app import AppSettings
 from src.tests.mocks import MockSession, MockUOW
 
@@ -72,6 +73,33 @@ class TestRQTaskMetadata:
 
 
 class TestRQTaskRun:
+    @pytest.mark.parametrize(
+        ("result", "expected"),
+        [
+            (TaskResultCode.SUCCESS, "success"),
+            (TaskResultCode.ERROR, "error"),
+            (TaskResultCode.CANCEL, "cancelled"),
+        ],
+    )
+    def test_worker_reports_result_after_execution(
+        self,
+        app_settings: AppSettings,
+        monkeypatch: pytest.MonkeyPatch,
+        result: TaskResultCode,
+        expected: str,
+    ) -> None:
+        monkeypatch.setattr("src.modules.tasks.base.initialize_database", AsyncMock())
+        monkeypatch.setattr("src.modules.tasks.base.close_database", AsyncMock())
+        monkeypatch.setattr("src.modules.tasks.base.close_async_redis_connection", AsyncMock())
+        publish = AsyncMock()
+        monkeypatch.setattr("src.modules.tasks.base.store_notification", publish)
+        task = SuccessfulTaskForTest()
+        task.notification = new_notification(1, "cover", 42, "job")
+        monkeypatch.setattr(task, "_perform_and_run", AsyncMock(return_value=result))
+
+        assert task(42) == result
+        assert [call.args[0].status for call in publish.await_args_list] == ["running", expected]
+
     async def test_perform_and_run__success__commits_transaction(
         self,
         app_settings: AppSettings,

@@ -364,7 +364,7 @@ class TestPodcastRSSGenerationAPI:
         missing = client.put(f"{self.url}999/generate-rss/")
 
         assert response.status_code == 200, response.text
-        assert response.json()["job_id"] == f"generatersstask_{podcast.id}__"
+        assert response.json()["job_id"] == queue.enqueued[0].kwargs["job_id"]
         assert len(queue.enqueued) == 1
         assert_error_response(
             missing,
@@ -386,7 +386,7 @@ class TestPodcastRSSGenerationAPI:
         second = client.put(f"{self.url}{podcast.id}/generate-rss/")
 
         assert first.status_code == second.status_code == 200
-        assert first.json()["job_id"] == second.json()["job_id"]
+        assert first.json()["job_id"] != second.json()["job_id"]
         assert len(queue.enqueued) == 2
 
     async def test_generate_rss__foreign_podcast__does_not_enqueue_task(

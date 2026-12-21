@@ -47,15 +47,15 @@ function notificationContent(page) {
     return page.notifications.children.at(-1)?._content;
 }
 
-function editingPage(request, polling = false, enableSSE = false, extraNodes = {}) {
+function editingPage(request, polling = false, enableSSE = false, extraNodes = {}, browserStorage = new Map()) {
     const listeners = new Map();
     let parsedEpisode = null;
     let parsedCard = null;
     let parsedStatuses = null;
     const eventSources = [];
     class FakeEventSource {
-        constructor(url) { this.url = url; this.closed = false; eventSources.push(this); }
-        addEventListener(name, callback) { if (name === 'progress') this.listener = callback; }
+        constructor(url) { this.url = url; this.closed = false; this.listeners = new Map(); eventSources.push(this); }
+        addEventListener(name, callback) { this.listeners.set(name, callback); if (name === 'progress') this.listener = callback; }
         close() { this.closed = true; }
     }
     const form = new Element({form: 'edit-episode', id: '42'});
@@ -96,6 +96,10 @@ function editingPage(request, polling = false, enableSSE = false, extraNodes = {
         window: {PodcastHTTP: {request, RequestError, responseError}, location: {href: 'http://localhost/episodes/42/'}, addEventListener() {},
             EventSource: enableSSE ? FakeEventSource : undefined, htmx: enableSSE ? {swap() {}, process() {}} : undefined},
         EventSource: FakeEventSource,
+        localStorage: {
+            getItem: key => browserStorage.get(key) || null,
+            setItem: (key, value) => browserStorage.set(key, value),
+        },
         document, URL, navigator: {},
         setTimeout: (callback, delay) => { timers.set(++timerId, {callback, delay}); return timerId; },
         clearTimeout: id => timers.delete(id),
@@ -226,6 +230,138 @@ test('RSS regeneration requires confirmation and cancellation sends no request',
     await tick();
     assert.deepEqual(calls, [{url: '/web-api/podcasts/7/generate-rss/', method: 'PUT'}]);
     assert.equal(dialog.open, false);
+});
+
+test('RSS request pending notification is replaced after the job is queued', async () => {
+    const pending = deferred();
+    const dialog = new Element({modal: ''});
+    const dialogFeedback = new Element({feedback: ''});
+    const rssFeedback = new Element({feedback: ''});
+    dialog.querySelector = () => dialogFeedback;
+    dialog.matches = selector => selector === 'form, [data-modal]';
+    dialog.addEventListener = () => {};
+    dialog.showModal = () => {};
+    dialog.close = () => {};
+    const page = editingPage(() => pending.promise, false, false, {
+        rssConfirmModal: dialog,
+        'rss-feedback': rssFeedback,
+    });
+    page.click(new Element({action: 'generate-rss', id: '7'}));
+    page.click(new Element({action: 'confirm-rss'}));
+    assert.equal(page.notifications.children.length, 1);
+    pending.resolve({job_id: 'job-1'});
+    await tick();
+    assert.equal(page.notifications.children.length, 1);
+    const messages = notificationContent(page).children;
+    assert.equal(messages.at(-1).textContent, 'Generating RSS…');
+});
+
+test('background task events replace the same task without hiding other tasks', () => {
+    const page = editingPage(() => assert.fail('No request expected'), false, true);
+    const source = page.eventSources.at(-1);
+    const send = task => source.listeners.get('task')({data: JSON.stringify(task)});
+    const base = {owner_id: 7, kind: 'rss', resource_id: 1};
+    send({...base, id: 'first', status: 'queued'});
+    send({...base, id: 'second', status: 'running'});
+    assert.equal(page.notifications.children.length, 2);
+    send({...base, id: 'first', status: 'success'});
+    assert.equal(page.notifications.children.length, 2);
+    assert.equal(notificationContent(page).children.at(-1).textContent, 'RSS generation #1 completed.');
+});
+
+test('dismissing a queued task suppresses its future updates and restored snapshots', () => {
+    const storage = new Map();
+    const page = editingPage(() => {}, false, true, {}, storage);
+    const send = (target, event, task) => target.eventSources.at(-1).listeners.get(event)({data: JSON.stringify(task)});
+    const task = {id: 'closed', owner_id: 7, kind: 'rss', resource_id: 1, status: 'queued'};
+    send(page, 'task', task);
+    send(page, 'task', {...task, id: 'other'});
+    const close = page.notifications.children[0].children[1];
+    page.click(close);
+    assert.equal(page.notifications.children.length, 1);
+
+    send(page, 'task', {...task, status: 'running'});
+    send(page, 'task', {...task, status: 'success'});
+    assert.equal(page.notifications.children.length, 1);
+
+    const reloaded = editingPage(() => {}, false, true, {}, storage);
+    send(reloaded, 'task-snapshot', task);
+    send(reloaded, 'task', {...task, status: 'success'});
+    assert.equal(reloaded.notifications.children.length, 0);
+    send(reloaded, 'task-snapshot', {...task, owner_id: 8});
+    assert.equal(reloaded.notifications.children.length, 1);
+});
+
+test('dismissing a cover notification still refreshes the image on completion', () => {
+    const page = editingPage(() => {}, false, true);
+    const source = page.eventSources.at(-1);
+    const image = {src: 'http://localhost/episodes/42/cover/'};
+    const originalAll = page.document.querySelectorAll;
+    page.document.querySelectorAll = selector => selector === 'img[data-page-cover]' ? [image] : originalAll(selector);
+    const task = {id: 'cover-run', owner_id: 7, kind: 'cover', resource_id: 42, status: 'running'};
+    source.listeners.get('task')({data: JSON.stringify(task)});
+    page.click(page.notifications.children[0].children[1]);
+    source.listeners.get('task')({data: JSON.stringify({...task, status: 'success'})});
+    assert.equal(page.notifications.children.length, 0);
+    assert.equal(image.src, 'http://localhost/episodes/42/cover/?v=cover-run');
+});
+
+test('progress swaps only episode status elements present on the current page', () => {
+    const target = new Element();
+    const sink = new Element();
+    const page = editingPage(() => {}, false, true, {'episode-status-42': target, 'sse-sink': sink});
+    const swaps = [];
+    page.window.htmx.swap = (...args) => swaps.push(args);
+    const missing = Object.assign(new Element({episodeId: '99', status: 'DOWNLOADING'}), {
+        id: 'episode-status-99', outerHTML: '<div id="episode-status-99" hx-swap-oob="outerHTML"></div>',
+    });
+    const visible = Object.assign(new Element({episodeId: '42', status: 'NEW'}), {
+        id: 'episode-status-42', outerHTML: '<div id="episode-status-42" hx-swap-oob="outerHTML"></div>',
+    });
+    page.sendProgress([missing]);
+    assert.equal(swaps.length, 0);
+    page.sendProgress([missing, visible]);
+    assert.equal(swaps.length, 1);
+    assert.equal(swaps[0][0], sink);
+    assert.equal(swaps[0][1], visible.outerHTML);
+});
+
+test('live results reach each tab and a reload suppresses an already viewed snapshot', () => {
+    const storage = new Map();
+    const first = editingPage(() => {}, false, true, {}, storage);
+    const second = editingPage(() => {}, false, true, {}, storage);
+    const task = {id: 'same', owner_id: 7, kind: 'cover', resource_id: 99, status: 'success'};
+    for (const page of [first, second]) {
+        page.eventSources.at(-1).listeners.get('task')({data: JSON.stringify(task)});
+        assert.equal(page.notifications.children.length, 1);
+    }
+    const reloaded = editingPage(() => {}, false, true, {}, storage);
+    reloaded.eventSources.at(-1).listeners.get('task-snapshot')({data: JSON.stringify(task)});
+    assert.equal(reloaded.notifications.children.length, 0);
+    reloaded.eventSources.at(-1).listeners.get('task-snapshot')({data: JSON.stringify({...task, owner_id: 8})});
+    assert.equal(reloaded.notifications.children.length, 1);
+});
+
+test('a tab opened before completion still shows a result viewed in another tab', () => {
+    const storage = new Map();
+    const hidden = editingPage(() => {}, false, true, {}, storage);
+    const active = editingPage(() => {}, false, true, {}, storage);
+    const task = {id: 'same', owner_id: 7, kind: 'cover', resource_id: 99,
+        status: 'success', updated_at: Date.now() / 1000 + 1};
+    active.eventSources.at(-1).listeners.get('task')({data: JSON.stringify(task)});
+    hidden.eventSources.at(-1).listeners.get('task-snapshot')({data: JSON.stringify(task)});
+    assert.equal(hidden.notifications.children.length, 1);
+});
+
+test('completed cover refresh reloads the detail images with a new URL', () => {
+    const page = editingPage(() => {}, false, true);
+    const image = {src: 'http://localhost/episodes/42/cover/'};
+    const originalAll = page.document.querySelectorAll;
+    page.document.querySelectorAll = selector => selector === 'img[data-page-cover]' ? [image] : originalAll(selector);
+    page.eventSources.at(-1).listeners.get('task')({data: JSON.stringify({
+        id: 'cover-run', owner_id: 7, kind: 'cover', resource_id: 42, status: 'success',
+    })});
+    assert.equal(image.src, 'http://localhost/episodes/42/cover/?v=cover-run');
 });
 
 test('canceling deletion keeps the edit panel and its unsaved fields', () => {

@@ -1,4 +1,6 @@
 from collections.abc import AsyncGenerator
+import json
+import logging
 from time import monotonic
 
 from litestar import get
@@ -14,6 +16,7 @@ from src.modules.schemas.progress import StreamEpisode, StreamProgress
 from src.modules.services.progress import ProgressOperations
 from src.modules.services.progress_events import ProgressStatusChanged, owner_progress_channel
 from src.modules.services.redis import RedisClient
+from src.modules.services.task_notifications import TaskNotification, owner_notifications
 from src.modules.views.base import BaseViewController
 from src.settings.app import AppSettings
 
@@ -21,6 +24,21 @@ HEARTBEAT_SECONDS = 15.0
 RECONCILE_SECONDS = 30.0
 PROGRESS_INTERVAL = 1.0
 STREAM_LIFETIME = 300.0
+logger = logging.getLogger(__name__)
+
+
+def _task_notification(message: dict | None, owner_id: int) -> TaskNotification | None:
+    data = message.get("data") if message else None
+    if not isinstance(data, (str, bytes)):
+        return None
+    try:
+        payload = json.loads(data)
+        if not isinstance(payload, dict) or payload.get("type") != "task_notification":
+            return None
+        notification = TaskNotification.model_validate(payload.get("notification"))
+    except ValueError, ValidationError:
+        return None
+    return notification if notification.owner_id == owner_id else None
 
 
 def _changed_ids(message: dict | None, owner_id: int) -> set[int]:
@@ -76,6 +94,16 @@ async def progress_events(
 
     try:
         await pubsub.subscribe(owner_progress_channel(settings.redis, user_scope.user_id))
+        try:
+            notifications = await owner_notifications(user_scope.user_id)
+        except Exception:
+            logger.exception("Unable to restore background task notifications")
+            notifications = []
+        for saved_notification in notifications:
+            yield ServerSentEventMessage(
+                event="task-snapshot", data=saved_notification.model_dump_json()
+            )
+        latest_tasks = {item.id: item.status for item in notifications}
         initial_ids = {episode_id} if episode_id is not None else set()
         snapshot = await operations.stream_snapshot(user_scope, initial_ids, include_active=True)
         active = {episode.id: episode for episode in snapshot if episode.download_key}
@@ -89,11 +117,12 @@ async def progress_events(
         now = monotonic()
         keepalive_at = now + HEARTBEAT_SECONDS
         reconcile_at = now + RECONCILE_SECONDS
+        task_reconcile_at = now + RECONCILE_SECONDS
         emit_at = now + PROGRESS_INTERVAL
         expires_at = now + STREAM_LIFETIME
 
         while True:
-            deadlines = [keepalive_at, expires_at]
+            deadlines = [keepalive_at, expires_at, task_reconcile_at]
             if active or pending:
                 deadlines.append(emit_at)
             if active:
@@ -103,6 +132,24 @@ async def progress_events(
             now = monotonic()
             if now >= expires_at:
                 return
+
+            notification = _task_notification(message, user_scope.user_id)
+            if notification is not None:
+                latest_tasks[notification.id] = notification.status
+                yield ServerSentEventMessage(event="task", data=notification.model_dump_json())
+
+            if now >= task_reconcile_at:
+                task_reconcile_at = now + RECONCILE_SECONDS
+                try:
+                    notifications = await owner_notifications(user_scope.user_id)
+                    for task_state in notifications:
+                        if latest_tasks.get(task_state.id) != task_state.status:
+                            latest_tasks[task_state.id] = task_state.status
+                            yield ServerSentEventMessage(
+                                event="task", data=task_state.model_dump_json()
+                            )
+                except Exception:
+                    logger.exception("Unable to reconcile background task notifications")
 
             changed = _changed_ids(message, user_scope.user_id)
             reconcile = bool(active) and now >= reconcile_at

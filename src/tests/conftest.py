@@ -19,6 +19,7 @@ from src.main import DbStartMode, PodcastApp, make_app
 from src.modules import tasks
 from src.modules.db.models import BaseModel, User
 from src.modules.services import email as email_service
+from src.modules.services.redis import RedisClient
 from src.modules.utils import common as common_utils
 from src.modules.utils import ffmpeg
 from src.settings.app import AppSettings, FlagsSettings
@@ -112,7 +113,9 @@ def mocked_storage(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeStorage]:
 
 @pytest.fixture
 def mocked_redis(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeRedis]:
-    yield from mock_target_class(FakeRedis(), monkeypatch)
+    fake = FakeRedis()
+    monkeypatch.setattr(RedisClient, "async_redis", property(lambda _: fake.notifications))
+    yield from mock_target_class(fake, monkeypatch)
 
 
 @pytest.fixture
