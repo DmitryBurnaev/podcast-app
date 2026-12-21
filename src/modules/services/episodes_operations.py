@@ -36,6 +36,12 @@ from src.modules.services.dashboard import invalidate_dashboard
 from src.modules.services.episodes import EpisodeCreator
 from src.modules.services.progress_events import publish_progress_status
 from src.modules.services.task_queue import TaskQueue
+from src.modules.services.task_notifications import (
+    NOTIFICATION_TTL,
+    TaskNotification,
+    new_notification,
+    store_notification,
+)
 from src.modules.tasks.base import RQTask
 from src.modules.utils.processing import publish_redis_stop_downloading, reset_episode_progress
 
@@ -61,11 +67,25 @@ class EpisodeOperationHelpers:
         queue: TaskQueue,
         task_class: type[RQTask],
         *args: Any,
+        notification: TaskNotification | None = None,
         **kwargs: Any,
     ) -> None:
         task = task_class()
+        task.notification = notification
         kwargs["job_id"] = task_class.get_job_id(*args, **kwargs)
-        await asyncio.to_thread(queue.enqueue, task, *args, **kwargs)  # noqa
+        if notification is not None:
+            await store_notification(notification)
+            kwargs["result_ttl"] = NOTIFICATION_TTL
+            kwargs["failure_ttl"] = NOTIFICATION_TTL
+        try:
+            await asyncio.to_thread(queue.enqueue, task, *args, **kwargs)  # noqa
+        except Exception:
+            if notification is not None:
+                try:
+                    await store_notification(notification.model_copy(update={"status": "error"}))
+                except Exception:
+                    logger.exception("Unable to record episode queue failure")
+            raise
 
     @staticmethod
     async def _get_owned_episode(
@@ -173,7 +193,16 @@ class PodcastEpisodeOperations(EpisodeOperationHelpers):
             try:
                 if podcast.download_automatically:
                     await publish_progress_status([(user_scope.user_id, episode.id)])
-                    await self._run_task(queue, tasks.DownloadEpisodeTask, episode_id=episode.id)
+                    job_id = tasks.DownloadEpisodeTask.get_job_id(episode_id=episode.id)
+                    notification = new_notification(
+                        user_scope.user_id, "episode", episode.id, job_id
+                    )
+                    await self._run_task(
+                        queue,
+                        tasks.DownloadEpisodeTask,
+                        episode_id=episode.id,
+                        notification=notification,
+                    )
                     download_queued = True
                 await self._run_task(queue, tasks.DownloadEpisodeImageTask, episode_id=episode.id)
             except Exception as exc:
@@ -429,7 +458,11 @@ class EpisodeOperations(EpisodeOperationHelpers):
         await invalidate_dashboard(user_scope.user_id)
         await publish_progress_status([(user_scope.user_id, episode.id)])
         try:
-            await self._run_task(queue, task_class, episode_id=episode.id)
+            job_id = task_class.get_job_id(episode_id=episode.id)
+            notification = new_notification(user_scope.user_id, "episode", episode.id, job_id)
+            await self._run_task(
+                queue, task_class, episode_id=episode.id, notification=notification
+            )
         except Exception as exc:
             await self._mark_queue_failure(episode.id, user_scope)
             raise APIError(message="Unable to start episode processing.", status_code=503) from exc

@@ -37,6 +37,11 @@ from src.modules.services.dashboard import invalidate_dashboard
 from src.modules.services.redis import RedisClient
 from src.modules.services.storage import StorageS3
 from src.modules.services.task_queue import TaskQueue
+from src.modules.services.task_notifications import (
+    NOTIFICATION_TTL,
+    new_notification,
+    store_notification,
+)
 from src.modules.tasks import GenerateRSSTask
 from src.modules.tasks.base import RQTask, TaskResultCode
 from src.modules.utils.processing import get_file_size, save_uploaded_file
@@ -55,6 +60,11 @@ class PodcastOperations:
             )
         job_id = GenerateRSSTask.get_job_id(podcast_id)
         try:
+            latest = await RedisClient().async_get(
+                f"task-notifications:rss:{user_scope.user_id}:{podcast_id}"
+            )
+            if isinstance(latest, str):
+                job_id = latest
             return await asyncio.to_thread(self._read_rss_job, job_id, podcast_id)
         except NoSuchJobError:
             return PodcastTaskStatusResponse(job_id=job_id, status="unknown")
@@ -308,7 +318,7 @@ class PodcastOperations:
             podcast_repository = PodcastRepository(session=uow.session, scope=user_scope)
             podcast = await self._get_owned_podcast(podcast_repository, podcast_id)
 
-        job_id = await self._enqueue_task(queue, GenerateRSSTask, podcast.id)
+        job_id = await self._enqueue_task(queue, GenerateRSSTask, user_scope.user_id, podcast.id)
         logger.info(
             "[API] Enqueued RSS generation for podcast #%i | user #%i",
             podcast_id,
@@ -321,15 +331,30 @@ class PodcastOperations:
         cls,
         queue: TaskQueue,
         task_class: type[RQTask],
+        owner_id: int,
         *args: Any,
         **kwargs: Any,
     ) -> str:
         task = task_class()
         job_id = task_class.get_job_id(*args, **kwargs)
+        notification = new_notification(owner_id, "rss", int(args[0]), job_id)
+        job_id = f"{job_id}-{notification.id}"
+        notification.job_id = job_id
+        task.notification = notification
         kwargs["job_id"] = job_id
+        kwargs["result_ttl"] = NOTIFICATION_TTL
+        kwargs["failure_ttl"] = NOTIFICATION_TTL
         try:
+            await store_notification(notification)
+            await RedisClient().async_set(
+                f"task-notifications:rss:{owner_id}:{args[0]}", job_id, NOTIFICATION_TTL
+            )
             await asyncio.to_thread(queue.enqueue, task, *args, **kwargs)
         except Exception as exc:
+            try:
+                await store_notification(notification.model_copy(update={"status": "error"}))
+            except Exception:
+                logger.exception("Unable to record RSS queue failure")
             raise APIError(message="Unable to start RSS generation.", status_code=503) from exc
         return job_id
 

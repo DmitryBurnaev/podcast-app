@@ -17,6 +17,7 @@ from src.modules.common.types import SystemScope
 from src.modules.db.utils import cookie_file_ctx
 from src.modules.services.dashboard import invalidate_dashboard
 from src.modules.services.progress_events import publish_progress_status
+from src.modules.services.task_notifications import store_notification
 from src.modules.services.redis import RedisClient
 from src.modules.services.storage import StorageS3
 from src.modules.tasks.base import TaskResultCode, RQTask
@@ -316,6 +317,29 @@ class DownloadEpisodeTask(RQTask):
 
         await invalidate_dashboard(*self._dashboard_owners)
         await publish_progress_status(self._progress_targets, self.settings.redis)
+
+    async def _notify(self, status: str) -> None:
+        await super()._notify(status)
+        if self.notification is None or status == "running":
+            return
+        for owner_id, episode_id in self._progress_targets:
+            if (
+                owner_id == self.notification.owner_id
+                and episode_id == self.notification.resource_id
+            ):
+                continue
+            notification = self.notification.model_copy(
+                update={
+                    "id": f"{self.notification.id}-{owner_id}-{episode_id}",
+                    "owner_id": owner_id,
+                    "resource_id": episode_id,
+                    "status": status,
+                }
+            )
+            try:
+                await store_notification(notification)
+            except Exception:
+                logger.exception("Unable to persist shared episode task notification")
 
 
 class UploadedEpisodeTask(DownloadEpisodeTask):

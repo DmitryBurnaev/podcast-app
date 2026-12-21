@@ -224,9 +224,11 @@ class TestEpisodeDetailsController:
         if outcome == "accepted":
             result = await EpisodeDetailsController.refresh_cover.fn(controller, 42, request, scope)
             assert result == {"status": "accepted"}
-            enqueue.assert_awaited_once_with(
-                request.app, episode_views.DownloadEpisodeImageTask, episode_id=42, force=True
-            )
+            enqueue.assert_awaited_once()
+            assert enqueue.await_args.args == (request.app, episode_views.DownloadEpisodeImageTask)
+            assert enqueue.await_args.kwargs["episode_id"] == 42
+            assert enqueue.await_args.kwargs["force"] is True
+            assert enqueue.await_args.kwargs["notification"].owner_id == 7
         else:
             with pytest.raises(HTTPException) as error:
                 await EpisodeDetailsController.refresh_cover.fn(controller, 42, request, scope)

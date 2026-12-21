@@ -4,6 +4,11 @@
     const operations = new Set();
     const finishingOperations = new Set();
     const rssTasks = new Map();
+    const taskFeedback = new Map();
+    const taskStates = new Map();
+    const taskRecords = new Map();
+    const dismissedTasks = new Set();
+    const pageOpenedAt = Date.now() / 1000;
     const busyControls = new WeakMap();
     const notifications = new WeakMap();
     const notificationTimers = new WeakMap();
@@ -117,9 +122,13 @@
         progressSource = null;
     }
 
+    function taskStreamReady() {
+        return progressSource && progressSource.readyState === 1;
+    }
+
     function resumeProgressStream() {
         const detailId = detailEpisodeId();
-        if (detailId || document.querySelector('[data-episode-card], #episode-rows, #addEpisodeModal')) {
+        if (document.body.dataset?.authenticated === 'true' || detailId || document.querySelector('[data-episode-card], #episode-rows, #addEpisodeModal')) {
             const createdId = Number(byId('episode-creation-progress')?.dataset.episodeId);
             connectProgressStream(detailId || createdId || null);
         }
@@ -131,10 +140,34 @@
         const url = '/episodes/progress/events/' + (episodeId ? `?episode_id=${episodeId}` : '');
         const source = new EventSource(url);
         progressSource = source;
+        source.addEventListener('task', event => {
+            if (source !== progressSource) return;
+            let task;
+            try { task = JSON.parse(event.data); } catch { return; }
+            showTaskNotification(task, false);
+        });
+        source.addEventListener('task-snapshot', event => {
+            if (source !== progressSource) return;
+            let task;
+            try { task = JSON.parse(event.data); } catch { return; }
+            showTaskNotification(task, true);
+        });
         source.addEventListener('progress', event => {
             if (source !== progressSource) return;
             const fragment = new DOMParser().parseFromString(event.data, 'text/html');
+            const visibleUpdates = [];
             fragment.querySelectorAll('[data-live-status]').forEach(status => {
+                if (activeStatus(status.dataset.status)) {
+                    const progressLabel = status.querySelector('[data-progress-label]')?.textContent.trim();
+                    if (progressLabel) {
+                        for (const [taskId, task] of taskRecords) {
+                            if (task.kind !== 'episode' || String(task.resource_id) !== status.dataset.episodeId ||
+                                !['queued', 'running'].includes(taskStates.get(taskId))) continue;
+                            const message = notifications.get(taskFeedback.get(taskId))?.querySelector('.ui-notification-message');
+                            if (message) message.textContent = `Episode download #${task.resource_id}: ${progressLabel}`;
+                        }
+                    }
+                }
                 const detail = document.querySelector('[data-refresh-region="episode-state"]');
                 if (detail?.dataset.episodeId === status.dataset.episodeId) {
                     const wasActive = activeStatus(detail.dataset.status);
@@ -178,8 +211,11 @@
                         inlineProgress.replaceWith(updatedProgress.cloneNode(true));
                     }
                 });
+                if (status.id && byId(status.id)) visibleUpdates.push(status.outerHTML);
             });
-            window.htmx.swap(byId('sse-sink'), event.data, {swapStyle: 'innerHTML'});
+            if (visibleUpdates.length) {
+                window.htmx.swap(byId('sse-sink'), visibleUpdates.join(''), {swapStyle: 'innerHTML'});
+            }
             syncButtons();
         });
     }
@@ -257,6 +293,81 @@
         notification.remove();
     }
 
+    function dismissedTaskKey(ownerId, taskId) {
+        return `${ownerId}:${taskId}`;
+    }
+
+    function readDismissedTasks(ownerId) {
+        try {
+            const value = JSON.parse(localStorage.getItem(`dismissed-task-notifications:${ownerId}`) || '{}');
+            return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+        } catch {
+            return {};
+        }
+    }
+
+    function rememberDismissedTask(notification) {
+        const {taskId, taskOwner} = notification?.dataset || {};
+        if (!taskId || !taskOwner) return;
+        dismissedTasks.add(dismissedTaskKey(taskOwner, taskId));
+        const dismissed = readDismissedTasks(taskOwner);
+        const now = Date.now();
+        for (const [id, timestamp] of Object.entries(dismissed)) {
+            if (typeof timestamp !== 'number' || now - timestamp > 7 * 86400000) delete dismissed[id];
+        }
+        dismissed[taskId] = now;
+        try { localStorage.setItem(`dismissed-task-notifications:${taskOwner}`, JSON.stringify(dismissed)); } catch {}
+    }
+
+    function showTaskNotification(task, snapshot) {
+        if (!task || !task.id || !task.owner_id || !['rss', 'cover', 'episode'].includes(task.kind)) return;
+        if (!['queued', 'running', 'success', 'error', 'cancelled'].includes(task.status)) return;
+        if (task.kind === 'rss' && Number(podcastForm()?.dataset.id) === task.resource_id) feedback(byId('rss-feedback'), '');
+        if (task.kind === 'cover' && detailEpisodeId() === task.resource_id) feedback(byId('cover-feedback'), '');
+        if (taskStates.get(task.id) === task.status) return;
+        const terminal = ['success', 'error', 'cancelled'].includes(task.status);
+        const storageKey = `task-notifications:${task.owner_id}`;
+        let seen = {};
+        try { seen = JSON.parse(localStorage.getItem(storageKey) || '{}'); } catch {}
+        if (!seen || typeof seen !== 'object' || Array.isArray(seen)) seen = {};
+        if (snapshot && terminal && seen[task.id] && !taskStates.has(task.id) &&
+            (!task.updated_at || task.updated_at < pageOpenedAt)) return;
+        taskStates.set(task.id, task.status);
+        taskRecords.set(task.id, task);
+        const dismissed = dismissedTasks.has(dismissedTaskKey(task.owner_id, task.id)) ||
+            Boolean(readDismissedTasks(task.owner_id)[task.id]);
+        if (!dismissed) {
+            let box = taskFeedback.get(task.id);
+            if (!box) {
+                box = document.createElement('div');
+                box.dataset.feedback = '';
+                taskFeedback.set(task.id, box);
+            }
+            const names = {rss: 'RSS generation', cover: 'Cover refresh', episode: 'Episode download'};
+            const labels = {queued: 'queued…', running: 'in progress…', success: 'completed.', error: 'failed.', cancelled: 'cancelled.'};
+            const notification = feedback(box, `${names[task.kind]} #${task.resource_id} ${labels[task.status]}`, terminal ? (task.status === 'error' ? 'error' : 'success') : 'pending', null, 'task');
+            if (notification) {
+                notification.dataset.taskId = String(task.id);
+                notification.dataset.taskOwner = String(task.owner_id);
+            }
+        }
+        if (terminal) {
+            seen[task.id] = Date.now();
+            for (const [id, timestamp] of Object.entries(seen)) if (Date.now() - timestamp > 86400000) delete seen[id];
+            try { localStorage.setItem(storageKey, JSON.stringify(seen)); } catch {}
+            if (task.status === 'success' && task.kind === 'cover' && detailEpisodeId() === task.resource_id) {
+                document.querySelectorAll('img[data-page-cover]').forEach(image => {
+                    const url = new URL(image.src, window.location.href);
+                    url.searchParams.set('v', task.id);
+                    image.src = url.toString();
+                });
+            }
+            if (task.status === 'success' && task.kind === 'rss' && Number(podcastForm()?.dataset.id) === task.resource_id) {
+                request(`/web-api/podcasts/${task.resource_id}/`).then(podcast => updateRss(podcast.rss_url)).catch(() => {});
+            }
+        }
+    }
+
     function notificationContent(notification) {
         return notification?._content || null;
     }
@@ -304,7 +415,9 @@
         notification.append(close);
         stack.append(notification);
         notifications.set(box, notification);
-        notificationTimers.set(notification, setTimeout(() => dismissNotification(notification), 10000));
+        if (kind !== 'pending' || source !== 'task') {
+            notificationTimers.set(notification, setTimeout(() => dismissNotification(notification), 10000));
+        }
         if (error?.status === 401) {
             authExpired = true;
             closeProgressStream();
@@ -597,6 +710,7 @@
         }
         finishingOperations.add(key);
         syncButtons();
+        feedback(scope, '');
         try {
             await success(data);
         } finally {
@@ -773,6 +887,7 @@
                 openModal('detailEditModal', button);
                 break;
             case 'dismiss-notification':
+                rememberDismissedTask(button.closest('[data-notification]'));
                 dismissNotification(button.closest('[data-notification]'));
                 break;
             case 'edit-episode':
@@ -857,7 +972,7 @@
                 await mutate(`episode:${id}`, scope, cancel ? 'Requesting cancellation…' : 'Starting download…',
                     () => request(`/web-api/episodes/${id}/${cancel ? 'cancel-downloading' : 'download'}/`, {method: 'PUT'}),
                     async episode => {
-                        feedback(scope, cancel ? 'Cancellation requested.' : 'Download started.');
+                        if (!taskStreamReady() || cancel) feedback(scope, cancel ? 'Cancellation requested.' : 'Download started.');
                         const card = button.closest('[data-episode-card]');
                         if (card) card.dataset.status = episode.status;
                         await refreshAfterSuccess();
@@ -882,7 +997,7 @@
                     () => request(`/episodes/${episodeId}/cover/refresh/`, {method: 'POST'}),
                     async () => {
                         dialog.close();
-                        feedback(byId('cover-feedback'), 'Cover refresh started. It will be updated soon.');
+                        if (!taskStreamReady()) feedback(byId('cover-feedback'), 'Cover refresh started. It will be updated soon.');
                     });
                 break;
             }
@@ -905,7 +1020,7 @@
                     async task => {
                         rssTasks.set(podcastId, task.job_id);
                         dialog.close();
-                        feedback(byId('rss-feedback'), 'Generating RSS…', 'pending');
+                        if (!taskStreamReady()) feedback(byId('rss-feedback'), 'Generating RSS…', 'pending');
                         syncButtons();
                         wakePoll();
                     });
@@ -959,16 +1074,16 @@
             for (const [id] of rssTasks) {
                 const task = await request(`/web-api/podcasts/${id}/rss-task/`);
                 if (['queued', 'running'].includes(task.status)) {
-                    feedback(byId('rss-feedback'), task.status === 'queued' ? 'RSS generation queued…' : 'Generating RSS…', 'pending');
+                    if (!taskStreamReady()) feedback(byId('rss-feedback'), task.status === 'queued' ? 'RSS generation queued…' : 'Generating RSS…', 'pending');
                 } else if (task.status === 'success') {
                     const podcast = await request(`/web-api/podcasts/${id}/`);
                     updateRss(podcast.rss_url);
-                    feedback(byId('rss-feedback'), 'RSS generated.');
+                    if (!taskStreamReady()) feedback(byId('rss-feedback'), 'RSS generated.');
                     rssTasks.delete(id);
                     refresh = true;
                 } else {
                     rssTasks.delete(id);
-                    feedback(byId('rss-feedback'), task.error || 'Unable to confirm the RSS task result. Check the feed or try again.', 'error');
+                    if (!taskStreamReady()) feedback(byId('rss-feedback'), task.error || 'Unable to confirm the RSS task result. Check the feed or try again.', 'error');
                 }
             }
             if (refresh) {

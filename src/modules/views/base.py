@@ -11,6 +11,11 @@ from src.modules.common.types import AppRequestMayBeAuthenticated
 from src.modules.common.constants import AuthSkip
 from src.modules.db import User
 from src.modules.tasks.base import RQTask
+from src.modules.services.task_notifications import (
+    NOTIFICATION_TTL,
+    TaskNotification,
+    store_notification,
+)
 
 __all__ = ("BaseViewController", "get_optional_user")
 logger = logging.getLogger(__name__)
@@ -82,10 +87,32 @@ class BaseViewController(Controller):
 
     @classmethod
     async def _run_task(
-        cls, app: TaskQueueApp, task_class: type[RQTask], *args: Any, **kwargs: Any
+        cls,
+        app: TaskQueueApp,
+        task_class: type[RQTask],
+        *args: Any,
+        notification: TaskNotification | None = None,
+        **kwargs: Any,
     ) -> None:
         """Run a task asynchronously."""
         logger.info("RUN task %s", task_class)
         task = task_class()
-        kwargs["job_id"] = task_class.get_job_id(*args, **kwargs)
-        await asyncio.to_thread(app.rq_queue.enqueue, task, *args, **kwargs)
+        task.notification = notification
+        kwargs["job_id"] = (
+            notification.job_id
+            if notification is not None
+            else task_class.get_job_id(*args, **kwargs)
+        )
+        if notification is not None:
+            await store_notification(notification)
+            kwargs["result_ttl"] = NOTIFICATION_TTL
+            kwargs["failure_ttl"] = NOTIFICATION_TTL
+        try:
+            await asyncio.to_thread(app.rq_queue.enqueue, task, *args, **kwargs)
+        except Exception:
+            if notification is not None:
+                try:
+                    await store_notification(notification.model_copy(update={"status": "error"}))
+                except Exception:
+                    logger.exception("Unable to record task queue failure")
+            raise

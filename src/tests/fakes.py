@@ -154,6 +154,7 @@ class FakeRedis(BaseMock):
         self.deleted_keys: list[str] = []
         self.published: list[tuple[str, str]] = []
         self.error = error
+        self.notifications = FakeNotificationRedis(self)
 
     def _raise_if_configured(self) -> None:
         if self.error is not None:
@@ -191,6 +192,49 @@ class FakeRedis(BaseMock):
 
     async def async_publish(self, channel: str, message: str) -> None:
         self.publish(channel, message)
+
+
+class FakeNotificationRedis:
+    def __init__(self, parent: FakeRedis) -> None:
+        self.parent = parent
+        self.items: dict[str, str] = {}
+        self.indexes: dict[str, dict[str, float]] = {}
+        self.expirations: dict[str, int] = {}
+
+    def pipeline(self, transaction: bool = True) -> "FakeNotificationRedis":
+        return self
+
+    async def __aenter__(self) -> "FakeNotificationRedis":
+        self.parent._raise_if_configured()
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        return None
+
+    def set(self, key: str, value: str, ex: int) -> None:
+        self.items[key] = value
+        self.expirations[key] = ex
+
+    def zadd(self, key: str, values: dict[str, float]) -> None:
+        self.indexes.setdefault(key, {}).update(values)
+
+    def zremrangebyscore(self, key: str, minimum: str, maximum: float) -> None:
+        self.indexes[key] = {k: v for k, v in self.indexes.get(key, {}).items() if v > maximum}
+
+    def expire(self, key: str, ttl: int) -> None:
+        self.expirations[key] = ttl
+
+    async def execute(self) -> None:
+        self.parent._raise_if_configured()
+
+    async def zrangebyscore(self, key: str, minimum: float, maximum: str) -> list[str]:
+        return [k for k, v in self.indexes.get(key, {}).items() if v >= minimum]
+
+    async def mget(self, keys: list[str]) -> list[str | None]:
+        return [self.items.get(key) for key in keys]
+
+    async def publish(self, channel: str, message: str) -> None:
+        self.parent.publish(channel, message)
 
 
 class FakeMailer:

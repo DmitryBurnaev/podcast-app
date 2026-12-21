@@ -19,6 +19,7 @@ from src.modules.db.repositories import EpisodeRepository, PodcastRepository
 from src.modules.schemas.episodes import EpisodeCreateNestedSchema, EpisodeCreateSchema
 from src.modules.services.episodes_operations import PodcastEpisodeOperations
 from src.modules.services.task_queue import TaskQueueApp
+from src.modules.services.task_notifications import new_notification
 from src.modules.tasks import DownloadEpisodeImageTask
 from src.modules.utils.common import cut_string
 from src.modules.views.base import BaseViewController
@@ -167,11 +168,15 @@ class EpisodeDetailsController(BaseViewController):
                 raise HTTPException(status_code=409, detail="Episode cover has no source URL.")
 
         try:
+            job_id = DownloadEpisodeImageTask.get_job_id(episode_id=episode_id, force=True)
+            notification = new_notification(user_scope.user_id, "cover", episode_id, job_id)
+            notification.job_id = f"{job_id}-{notification.id}"
             await self._run_task(
                 cast(TaskQueueApp, request.app),
                 DownloadEpisodeImageTask,
                 episode_id=episode_id,
                 force=True,
+                notification=notification,
             )
         except Exception as exc:
             logger.exception("Unable to enqueue cover refresh for episode %s", episode_id)
