@@ -32,6 +32,15 @@ direction. Do not work around it with a local import.
 
 ## Python conventions
 
+- Document public classes, methods, and functions with concise docstrings that
+  describe their contract, and annotate their parameters and return types.
+  Apply this to new or changed public interfaces.
+- Catch specific exceptions where possible. If an unexpected exception is
+  handled or translated into a safe response, log its traceback and useful
+  operation context at the handling boundary. Preserve the cause with
+  `raise ... from exc` when translating it, avoid duplicate logs when
+  propagating an exception, and do not expose sensitive details in logs or
+  responses.
 - Leave a blank line after `raise` and `return` before the next logical
   statement or block, including after multiline statements.
 - When enum modes differ only by the function they run, use a typed,

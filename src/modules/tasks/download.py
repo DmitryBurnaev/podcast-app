@@ -303,6 +303,7 @@ class DownloadEpisodeTask(RQTask):
             )
 
     async def after_commit(self) -> None:
+        """Publish episode changes and enqueue RSS updates after commit."""
         if self._rss_podcast_ids:
             queue = Queue(
                 name=self.settings.rq_queue_name,

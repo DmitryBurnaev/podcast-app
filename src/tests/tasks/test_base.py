@@ -73,6 +73,30 @@ class TestRQTaskMetadata:
 
 
 class TestRQTaskRun:
+    def test_worker_logs_initialization_failure_and_reports_error(
+        self,
+        app_settings: AppSettings,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        monkeypatch.setattr(
+            "src.modules.tasks.base.initialize_database",
+            AsyncMock(side_effect=RuntimeError("database unavailable")),
+        )
+        monkeypatch.setattr("src.modules.tasks.base.close_database", AsyncMock())
+        monkeypatch.setattr("src.modules.tasks.base.close_async_redis_connection", AsyncMock())
+        publish = AsyncMock()
+        monkeypatch.setattr("src.modules.tasks.base.store_notification", publish)
+        task = SuccessfulTaskForTest()
+        task.notification = new_notification(1, "cover", 42, "job")
+
+        with pytest.raises(RuntimeError, match="database unavailable"):
+            task(42)
+
+        assert [call.args[0].status for call in publish.await_args_list] == ["running", "error"]
+        assert "Unable to execute task SuccessfulTaskForTest" in caplog.text
+        assert "RuntimeError: database unavailable" in caplog.text
+
     @pytest.mark.parametrize(
         ("result", "expected"),
         [
