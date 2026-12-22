@@ -179,14 +179,17 @@ class PodcastEpisodeOperations(EpisodeOperationHelpers):
             except ValueError as exc:
                 raise InvalidParametersAPIError(details=str(exc)) from exc
 
-            if creator.created and podcast.download_automatically:
+            start_download = (
+                creator.created and podcast.download_automatically and not creator.metadata_only
+            )
+            if start_download:
                 await EpisodeRepository(uow.session, scope=user_scope).update(
                     episode,
                     status=EpisodeStatus.DOWNLOADING,
                 )
 
             await uow.flush()
-            if creator.created and podcast.download_automatically:
+            if start_download:
                 await reset_episode_progress(episode)
             uow.mark_for_commit()
 
@@ -194,7 +197,7 @@ class PodcastEpisodeOperations(EpisodeOperationHelpers):
             await invalidate_dashboard(user_scope.user_id)
             download_queued = False
             try:
-                if podcast.download_automatically:
+                if start_download:
                     await publish_progress_status([(user_scope.user_id, episode.id)])
                     job_id = tasks.DownloadEpisodeTask.get_job_id(episode_id=episode.id)
                     notification = new_notification(
@@ -207,10 +210,13 @@ class PodcastEpisodeOperations(EpisodeOperationHelpers):
                         notification=notification,
                     )
                     download_queued = True
-                await self._run_task(queue, tasks.DownloadEpisodeImageTask, episode_id=episode.id)
+                if not creator.metadata_only or (episode.image and episode.image.source_url):
+                    await self._run_task(
+                        queue, tasks.DownloadEpisodeImageTask, episode_id=episode.id
+                    )
             except Exception as exc:
                 logger.exception("Unable to enqueue background tasks for episode %s", episode.id)
-                if podcast.download_automatically and not download_queued:
+                if start_download and not download_queued:
                     await self._mark_queue_failure(episode.id, user_scope)
                 raise APIError(
                     message="Episode was created, but its background tasks could not be started.",
@@ -218,7 +224,9 @@ class PodcastEpisodeOperations(EpisodeOperationHelpers):
                     status_code=503,
                 ) from exc
 
-        return EpisodeResponse.model_validate(episode)
+        return EpisodeResponse.model_validate(episode).model_copy(
+            update={"metadata_only": creator.metadata_only}
+        )
 
     async def create_uploaded(
         self,

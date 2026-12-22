@@ -493,6 +493,28 @@ test('episode creation keeps the panel open and shows metadata and cover status'
     assert.equal(nodes['episode-creation-cancel'].hidden, true);
 });
 
+test('metadata-only draft shows a warning that survives the cover preview', () => {
+    const page = editingPage(() => assert.fail('HTMX sends the request'));
+    const ids = ['addEpisodeModal', 'episode-creation-progress', 'episode-creation-status',
+        'episode-creation-details', 'episode-creation-title', 'episode-creation-description',
+        'episode-creation-meta', 'episode-creation-link', 'episode-creation-cover',
+        'episode-creation-submit', 'episode-creation-close', 'episode-creation-cancel',
+        'episode-creation-spinner', 'episode-creation-download', 'episode-creation-download-label',
+        'episode-creation-download-bar', 'episode-creation-start-download', 'episode-creation-download-state'];
+    const nodes = Object.fromEntries(ids.map(id => [id, new Element()]));
+    nodes.addEpisodeModal.querySelector = () => page.feedback;
+    const originalGet = page.document.getElementById;
+    page.document.getElementById = id => nodes[id] || originalGet(id);
+    const form = Object.assign(new Element(), {id: 'add-episode-form'});
+    page.setParsedEpisode(new Element({id: '42', title: 'Draft', status: 'NEW', metadataOnly: 'true'}));
+    page.dispatch('htmx:afterRequest', {elt: form, successful: true, xhr: {responseText: ''}});
+    assert.match(nodes['episode-creation-status'].textContent, /metadata-only draft.*not being downloaded/);
+    assert.equal(nodes['episode-creation-start-download'].hidden, false);
+    assert.equal(page.notifications.children.at(-1).className, 'ui-notification ui-feedback-warning');
+    nodes['episode-creation-cover'].onload();
+    assert.match(nodes['episode-creation-status'].textContent, /metadata-only draft/);
+});
+
 test('episode creation loads details by id when the response has only a card', async () => {
     const requested = [];
     const page = editingPage(async url => {

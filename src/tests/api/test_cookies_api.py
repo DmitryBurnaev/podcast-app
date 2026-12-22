@@ -107,6 +107,50 @@ async def _create_episode(
 
 
 class TestPodcastEpisodeCreateAPI:
+    @pytest.mark.parametrize("thumbnail", ["https://i.ytimg.com/vi/abcDEF12345/hqdefault.jpg", ""])
+    async def test_youtube_fallback_creates_draft_without_auto_download(
+        self,
+        episode_api_client: tuple[
+            TestClient[PodcastApp], FakeTaskQueue, FakeStorage, FakeMediaSource
+        ],
+        db_user: User,
+        functional_session: AsyncSession,
+        thumbnail: str,
+    ) -> None:
+        client, queue, _, source = episode_api_client
+        podcast = await _create_podcast(functional_session, db_user, automatic=True)
+        url = "https://www.youtube.com/watch?v=abcDEF12345"
+        source.oembed_info[url] = SourceMediaInfo(
+            watch_url=url,
+            source_id="abcDEF12345",
+            description=None,
+            thumbnail_url=thumbnail,
+            title="Fallback title",
+            author="Channel",
+            length=0,
+            chapters=[],
+        )
+
+        response = client.post(f"/api/podcasts/{podcast.id}/episodes/", json={"sourceURL": url})
+
+        assert response.status_code == 201, response.text
+        assert response.json()["metadata_only"] is True
+        assert response.json()["status"] == "NEW"
+        assert response.json()["description"] is None
+        functional_session.expire_all()
+        episode = await functional_session.get(Episode, response.json()["id"])
+        assert episode is not None
+        assert episode.status == EpisodeStatus.NEW
+        assert episode.title == "Fallback title"
+        assert episode.watch_url == url
+        audio = await functional_session.get(File, episode.audio_id)
+        image = await functional_session.get(File, episode.image_id)
+        assert audio is not None and not audio.available and audio.source_url == url
+        assert image is not None and image.source_url == thumbnail
+        assert [entry.task.__class__.__name__ for entry in queue.enqueued] == (
+            ["DownloadEpisodeImageTask"] if thumbnail else []
+        )
+
     async def test_get_list__owned_podcast__excludes_other_podcast_episodes(
         self,
         episode_api_client: tuple[

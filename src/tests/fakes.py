@@ -257,6 +257,7 @@ class FakeMediaSource:
     ) -> None:
         self.results = dict(results or {})
         self.media_info = dict(media_info or {})
+        self.oembed_info: dict[str, Any] = {}
         self.extractions: list[tuple[str, bool]] = []
         self.error = error
 
@@ -272,6 +273,10 @@ class FakeMediaSource:
         url = str(source_info.url)
         self.extractions.append((url, False))
         return self.media_info.get(url, ("No configured source media", None))
+
+    async def get_youtube_oembed_info(self, source_info: Any) -> Any:
+        """Return configured oEmbed data without making a network request."""
+        return self.oembed_info.get(str(source_info.url))
 
 
 class FakeYoutubeDL:
