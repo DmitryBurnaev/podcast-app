@@ -7,7 +7,49 @@
 </nav>
 {% endblock %}
 {% block content %}
-<div class="space-y-2">
-  <h3 class="text-white">Current version is: <span class="text-slate-300">{{ version }}</span></h3>
-</div>
+<section class="w-full max-w-2xl lg:max-w-none bg-slate-800 rounded-lg border border-slate-700 p-6" aria-labelledby="about-title">
+  <div class="flex items-start gap-4">
+    <div class="w-12 h-12 shrink-0 rounded-lg bg-purple-500/20 flex items-center justify-center text-2xl" aria-hidden="true">🎙️</div>
+    <div class="min-w-0">
+      <h1 id="about-title" class="text-xl font-semibold text-white">About</h1>
+      <p class="mt-1 text-sm text-slate-400">Application and library versions</p>
+    </div>
+  </div>
+
+  <div class="mt-6 space-y-4">
+    <div class="flex items-center gap-3">
+      <span class="text-xl" aria-hidden="true">📦</span>
+      <div class="min-w-0">
+        <p class="text-sm font-medium text-white">Podcast App</p>
+        <p class="text-sm text-slate-400 break-words">{{ version }}</p>
+      </div>
+    </div>
+
+    <div class="border-t border-slate-700 pt-4">
+      <h2 class="text-xs font-semibold uppercase tracking-wide text-slate-400">Core libraries</h2>
+      <div class="mt-4 flex items-start gap-3">
+        <span class="text-xl" aria-hidden="true">⚙️</span>
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span class="font-medium text-white">yt-dlp</span>
+            <a class="text-slate-400 underline hover:text-white transition" href="https://pypi.org/project/yt-dlp/" target="_blank" rel="noopener noreferrer" aria-label="yt-dlp on PyPI (opens in a new tab)">PyPI</a>
+            <a class="text-slate-400 underline hover:text-white transition" href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noopener noreferrer" aria-label="yt-dlp on GitHub (opens in a new tab)">GitHub</a>
+          </div>
+          <p class="text-sm text-slate-400 break-words">{{ ytdlp.installed }}</p>
+          {% if ytdlp.update_available %}
+          <p class="mt-2 text-sm text-amber-300">Update available: <a class="underline hover:text-amber-200" href="https://pypi.org/project/yt-dlp/">{{ ytdlp.latest }}</a></p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="border-t border-slate-700 pt-4 flex items-start gap-3">
+      <span class="text-xl" aria-hidden="true">🔌</span>
+      <div>
+        <p class="text-sm font-medium text-white">YouTube proxy</p>
+        <p class="text-sm text-slate-400">{{ 'Configured' if proxy_configured else 'Not configured' }}</p>
+      </div>
+    </div>
+  </div>
+</section>
 {% endblock %}

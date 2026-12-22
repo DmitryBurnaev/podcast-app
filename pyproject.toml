@@ -18,6 +18,7 @@ dependencies = [
     "aioboto3==15.5.0",
     "redis==8.2.0",
     "yt-dlp==2026.12.12",
+    "packaging==26.4",
     "rq==3.1.0",
     "pyjwt==2.15.1",
     "sentry-sdk[litestar,rq]==3.1.0",
