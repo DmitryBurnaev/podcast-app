@@ -180,6 +180,7 @@ class EpisodeResponse(BaseModel):
     audio_url: str | None = None
     created_at: datetime
     published_at: datetime | None = None
+    metadata_only: bool = False
 
 
 class UploadedEpisodeResponse(BaseModel):

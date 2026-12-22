@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.modules.common.types import OwnerScope
 from src.modules.db.repositories import EpisodeRepository, PodcastRepository
 from src.modules.db.services import SASessionUOW
+from src.modules.schemas.episodes import EpisodeResponse
 from src.modules.views import episodes as episode_views
 from src.modules.views.base import BaseViewController
 from src.modules.services.episodes_operations import PodcastEpisodeOperations
@@ -162,7 +163,9 @@ class TestEpisodeCreateFragment:
         request.user = user
         request.query_params = {}
         operations = create_autospec(PodcastEpisodeOperations, instance=True, spec_set=True)
-        operations.create.return_value = episode
+        operations.create.return_value = EpisodeResponse.model_validate(episode).model_copy(
+            update={"metadata_only": True}
+        )
         uow = create_autospec(SASessionUOW, instance=True, spec_set=True)
         uow.session = create_autospec(AsyncSession, instance=True, spec_set=True)
         uow.__aenter__.return_value = uow
@@ -180,6 +183,7 @@ class TestEpisodeCreateFragment:
 
         assert response.template_name == "snippets/episode_page.html"
         assert response.context["episodes"] == [episode]
+        assert response.context["metadata_only"] is True
         assert operations.create.await_args.kwargs["podcast_id"] == 7
         assert operations.create.await_args.kwargs["user_scope"] == scope
         repository.first.assert_awaited_once_with(12)

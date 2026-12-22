@@ -255,6 +255,8 @@
         if (!progress) return;
         const id = Number(episode.id);
         if (!Number.isSafeInteger(id) || id < 1) return;
+        const metadataOnly = episode.metadata_only === true || episode.metadataOnly === 'true';
+        const draftMessage = 'Saved as a metadata-only draft. Audio is not being downloaded; you can start it later.';
         progress.dataset.episodeId = String(id);
         setCreationActions('complete');
         byId('episode-creation-title').textContent = episode.title || '';
@@ -268,19 +270,20 @@
         byId('episode-creation-details').hidden = false;
         setCreatedEpisodeDownload(episode.status, statusLabel(episode.status));
         connectProgressStream(id);
-        setCreationStatus('Episode created. Loading cover preview…', true);
+        setCreationStatus(metadataOnly ? draftMessage : 'Episode created. Loading cover preview…', !metadataOnly);
+        if (metadataOnly) feedback(byId('addEpisodeModal'), draftMessage, 'warning');
         const cover = byId('episode-creation-cover');
         cover.hidden = true;
         cover.onload = () => {
             if (progress.dataset.episodeId === String(id)) {
                 cover.hidden = false;
-                setCreationStatus('Episode information and cover preview loaded.');
+                if (!metadataOnly) setCreationStatus('Episode information and cover preview loaded.');
             }
         };
         cover.onerror = () => {
             if (progress.dataset.episodeId === String(id)) {
                 cover.hidden = true;
-                setCreationStatus('Episode information loaded. Cover preview is unavailable.');
+                if (!metadataOnly) setCreationStatus('Episode information loaded. Cover preview is unavailable.');
             }
         };
         cover.src = `/episodes/${id}/cover/`;

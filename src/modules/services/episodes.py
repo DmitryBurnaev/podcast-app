@@ -16,6 +16,7 @@ from src.modules.common.types import OwnerScope
 from src.modules.db.utils import cookie_file_ctx
 from src.modules.utils import common as common_utils
 from src.modules.utils.common import SourceInfo, SourceConfig, SOURCE_CFG_MAP, SourceMediaInfo
+from src.modules.services.youtube_oembed import get_youtube_oembed_info
 from src.settings.app import AppSettings, get_app_settings
 
 logger = logging.getLogger(__name__)
@@ -57,6 +58,7 @@ class EpisodeCreator:
         self.db_session: AsyncSession = db_session
         self.user_id: int = user_id
         self.settings: AppSettings = get_app_settings()
+        self.metadata_only = False
         self.user_scope: OwnerScope = OwnerScope(user_id)
         self.episode_repository: EpisodeRepository = EpisodeRepository(
             db_session,
@@ -72,6 +74,7 @@ class EpisodeCreator:
         """
         self.podcast_id: int = podcast_id
         self.created = False
+        self.metadata_only = False
         self.source_info: SourceInfo = common_utils.extract_source_info(source_url)
 
         same_episodes = await self.episode_repository.all(source_id=self.source_info.id)
@@ -143,6 +146,10 @@ class EpisodeCreator:
             self.source_info.proxy_url = source_config.proxy_url
             extract_error, source_info = await common_utils.get_source_media_info(self.source_info)
 
+        if not source_info and not same_episode and self.source_info.type is SourceType.YOUTUBE:
+            source_info = await get_youtube_oembed_info(self.source_info)
+            self.metadata_only = source_info is not None
+
         if source_info:
             chapters = None
             if source_info.chapters:
@@ -155,7 +162,11 @@ class EpisodeCreator:
                     "source_type": self.source_info.type,
                     "watch_url": source_info.watch_url,
                     "title": self._replace_special_symbols(source_info.title),
-                    "description": self._replace_special_symbols(source_info.description),
+                    "description": (
+                        self._replace_special_symbols(source_info.description)
+                        if source_info.description is not None
+                        else None
+                    ),
                     "author": source_info.author,
                     "length": source_info.length,
                     "chapters": chapters,

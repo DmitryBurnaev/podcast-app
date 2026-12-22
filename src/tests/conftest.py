@@ -129,6 +129,9 @@ def mocked_mailer(monkeypatch: pytest.MonkeyPatch) -> FakeMailer:
 def mocked_media_source(monkeypatch: pytest.MonkeyPatch) -> FakeMediaSource:
     source = FakeMediaSource()
     monkeypatch.setattr(common_utils, "get_source_media_info", source.get_source_media_info)
+    monkeypatch.setattr(
+        "src.modules.services.episodes.get_youtube_oembed_info", source.get_youtube_oembed_info
+    )
     return source
 
 

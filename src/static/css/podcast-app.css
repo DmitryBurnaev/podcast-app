@@ -83,6 +83,7 @@ button:disabled { cursor: wait; opacity: .55; }
 .ui-notification-close:hover, .ui-notification-close:focus-visible { opacity: 1; }
 .ui-feedback-error { color: #fecaca; background: #7f1d1d; border-color: #ef4444; }
 .ui-feedback-success { color: #bbf7d0; background: #14532d; border-color: #22c55e; }
+.ui-feedback-warning { color: #fde68a; background: #78350f; border-color: #f59e0b; }
 .ui-feedback-pending { color: #ddd6fe; background: #581c87; border-color: #a855f7; }
 .ui-feedback-link { color: inherit; text-decoration: underline; font-weight: 600; }
 .ui-spinner {

@@ -1,8 +1,9 @@
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, create_autospec
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.modules.common.constants import SourceType
 from src.modules.common.types import OwnerScope
@@ -11,6 +12,7 @@ from src.modules.common.exceptions import SourceFetchError
 from src.modules.dto.podcasts import EpisodeChapter
 from src.modules.services.episodes import EpisodeCreator
 from src.modules.utils.common import SourceInfo, SourceMediaInfo
+from src.settings.app import AppSettings
 from src.tests.factories import make_episode, make_file
 from src.tests.mocks import MockSession
 
@@ -98,6 +100,51 @@ class TestEpisodeCreatorCreate:
 
 
 class TestEpisodeCreatorData:
+    async def test_youtube_fallback_creates_metadata_only_data(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        creator = EpisodeCreator.__new__(EpisodeCreator)
+        creator.db_session = create_autospec(AsyncSession, instance=True, spec_set=True)
+        creator.user_id = 7
+        creator.podcast_id = 10
+        creator.metadata_only = False
+        creator.settings = AppSettings(render_links=True)
+        creator.source_info = SourceInfo(
+            id="abcDEF12345", type=SourceType.YOUTUBE, url="https://youtu.be/abcDEF12345"
+        )
+        monkeypatch.setattr(
+            creator, "_create_files", AsyncMock(return_value=(make_file(id=1), make_file(id=2)))
+        )
+        monkeypatch.setattr(
+            "src.modules.services.episodes.cookie_file_ctx",
+            lambda *args, **kwargs: _AsyncContext(None),
+        )
+        monkeypatch.setattr(
+            "src.modules.services.episodes.common_utils.get_source_media_info",
+            AsyncMock(return_value=("unavailable", None)),
+        )
+        fallback = AsyncMock(
+            return_value=SourceMediaInfo(
+                "https://youtu.be/abcDEF12345",
+                creator.source_info.id,
+                None,
+                "",
+                "Draft",
+                None,
+                0,
+                [],
+            )
+        )
+        monkeypatch.setattr("src.modules.services.episodes.get_youtube_oembed_info", fallback)
+
+        result = await creator._get_episode_data(same_episode=None)
+
+        assert creator.metadata_only is True
+        assert result["title"] == "Draft"
+        assert result["description"] is None
+        assert result["length"] == 0
+        fallback.assert_awaited_once_with(creator.source_info)
+
     def test_replace_special_symbols__render_links_enabled__keeps_text(self) -> None:
         creator = EpisodeCreator.__new__(EpisodeCreator)
         creator.settings = SimpleNamespace(render_links=True)

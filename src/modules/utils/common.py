@@ -38,10 +38,10 @@ class SourceMediaInfo(NamedTuple):
 
     watch_url: str
     source_id: str
-    description: str
+    description: str | None
     thumbnail_url: str
     title: str
-    author: str
+    author: str | None
     length: int
     chapters: list["EpisodeChapter"]
 
