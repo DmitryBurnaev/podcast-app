@@ -29,7 +29,11 @@ class TestAboutController:
             "src.modules.views.system.get_ytdlp_version_info", AsyncMock(return_value=version_info)
         )
         request = SimpleNamespace()
-        settings = SimpleNamespace(app_version="test-version", http_proxy_url=proxy_url)
+        settings = SimpleNamespace(
+            app_version="test-version",
+            app_release_url="https://github.com/owner/podcast-app/releases/tag/test-version",
+            http_proxy_url=proxy_url,
+        )
         template = object()
         controller = _controller()
         controller.get_response_template = Mock(return_value=template)
@@ -43,6 +47,7 @@ class TestAboutController:
                 "title": "About",
                 "current": "about",
                 "version": "test-version",
+                "app_release_url": "https://github.com/owner/podcast-app/releases/tag/test-version",
                 "ytdlp": version_info,
                 "proxy_configured": bool(proxy_url),
             },
