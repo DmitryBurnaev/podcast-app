@@ -72,12 +72,13 @@ sudo install -d -o podcast-app-srv -g podcast-app-srv -m 750 /opt/podcast-app
 
 ### 2. Download and extract a release
 
-Choose the required release tag. For a publicly downloadable GitHub Release:
+Choose the source repository and required release tag. For a publicly downloadable GitHub Release:
 
 ```sh
 VERSION=1.2.3 # replace with the desired release tag
+SOURCE_URL=https://github.com/owner/podcast-app # replace with the source repository
 curl --fail --location \
-  "https://github.com/DmitryBurnaev/podcast-app/releases/download/${VERSION}/podcast-app-deploy.tar.gz" \
+  "${SOURCE_URL}/releases/download/${VERSION}/podcast-app-deploy.tar.gz" \
   --output /tmp/podcast-app-deploy.tar.gz
 ```
 
@@ -108,6 +109,7 @@ defaults. Set the following values in `/opt/podcast-app/.env` before deploying:
 | `S3_STORAGE_URL`, `S3_REGION_NAME`, `S3_BUCKET_NAME` | Real endpoint, region, and existing bucket |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Credentials for the configured bucket |
 | `SITE_URL`, `SERVICE_URL` | Your public HTTPS origin, for example `https://podcast.example.com`. Browser writes validate `Origin` against `SITE_URL` when the browser sends no `Sec-Fetch-Site` header. |
+| `APP_SOURCE_URL` | Optional source repository URL used for the About page release link, for example `https://github.com/owner/podcast-app`. |
 | `AUTH_COOKIE_SECURE` | `true` for production HTTPS |
 | `API_DOCS_ENABLED` | `false` unless the API documentation should be exposed |
 | `FORWARDED_ALLOW_IPS` | `*` for the trusted host Nginx topology described below |

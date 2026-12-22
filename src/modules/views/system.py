@@ -19,6 +19,7 @@ class AboutController(BaseViewController):
                 "title": "About",
                 "current": "about",
                 "version": settings.app_version,
+                "app_release_url": settings.app_release_url,
                 "ytdlp": ytdlp,
                 "proxy_configured": bool(settings.http_proxy_url),
             },

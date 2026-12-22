@@ -20,7 +20,10 @@
     <div class="flex items-center gap-3">
       <span class="text-xl" aria-hidden="true">📦</span>
       <div class="min-w-0">
-        <p class="text-sm font-medium text-white">Podcast App</p>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <span class="font-medium text-white">Podcast App</span>
+          {% if app_release_url %}<a class="text-slate-400 underline hover:text-white transition" href="{{ app_release_url }}" target="_blank" rel="noopener noreferrer" aria-label="Podcast App release on GitHub (opens in a new tab)">GitHub</a>{% endif %}
+        </div>
         <p class="text-sm text-slate-400 break-words">{{ version }}</p>
       </div>
     </div>

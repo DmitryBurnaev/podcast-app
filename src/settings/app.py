@@ -2,6 +2,7 @@ import logging
 import tempfile
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from pydantic import SecretStr, Field, field_validator
@@ -90,6 +91,10 @@ class AppSettings(BaseSettings):
     app_host: str = "0.0.0.0"
     app_port: int = 8000
     app_version: str = "latest"
+    app_source_url: str = Field(
+        default="",
+        description="Source repository URL used for release links (env: APP_SOURCE_URL)",
+    )
     app_hot_reload: bool = False
     app_dir: Path = APP_DIR
 
@@ -196,6 +201,18 @@ class AppSettings(BaseSettings):
         if self.auth.cookie_secure is not None:
             return self.auth.cookie_secure
         return not self.flags.debug_mode
+
+    @property
+    def app_release_url(self) -> str | None:
+        """Return the configured repository's release link, if configured."""
+        if not self.app_source_url:
+            return None
+
+        releases_url = f"{self.app_source_url.rstrip('/')}/releases"
+        if not self.app_version or self.app_version == "latest":
+            return releases_url
+
+        return f"{releases_url}/tag/{quote(self.app_version, safe='')}"
 
     @property
     def template_path(self) -> Path:
