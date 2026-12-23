@@ -157,6 +157,7 @@ button:disabled { cursor: wait; opacity: .55; }
     .episode-download-actions:not(:has(button:not([hidden]))) { display: none; }
     .mobile-detail-actions button { display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; border-radius: .5rem; background: #334155; font-size: 1.15rem; }
     .mobile-detail-actions button:focus-visible { outline: 2px solid #94a3b8; outline-offset: 2px; }
+    .mobile-detail-actions.episode-download-actions button {width: 100%; color: white}
     .mobile-episode-description { display: block; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #334155; }
     [data-refresh-region="episode-metadata"] { position: relative; padding-right: 4rem; min-height: 3rem; }
     .episode-metadata-edit {
@@ -179,7 +180,7 @@ button:disabled { cursor: wait; opacity: .55; }
     .podcast-main-content .line-clamp-3 { -webkit-line-clamp: unset; overflow: visible; }
     .app-shell .podcast-summary-card { overflow: hidden; border: 1px solid #334155; background: #1e293b; }
     .podcast-summary-card .detail-summary-background { display: block; }
-    .app-shell .podcast-summary-card .detail-summary-content { padding: 1.5rem; }
+    .app-shell .podcast-summary-card .detail-summary-content { padding: 0.75rem; }
     .podcast-summary-card .podcast-main-content { display: contents; }
     .podcast-summary-card .podcast-detail-metadata { order: 0; }
     .podcast-summary-card .mobile-detail-actions { order: 1; flex-wrap: nowrap; }
@@ -188,6 +189,9 @@ button:disabled { cursor: wait; opacity: .55; }
         padding: .5rem; font-size: 1rem; font-weight: 600; white-space: nowrap;
     }
     .podcast-summary-card .mobile-detail-actions .mobile-add-episode:hover { background: #15803d; }
+    .podcast-summary-card .mobile-detail-actions .mobile-edit-podcast {
+        color: white;
+    }
     .app-shell .app-sidebar { display: none; }
     .app-shell .app-header {
         position: fixed;
@@ -239,6 +243,8 @@ button:disabled { cursor: wait; opacity: .55; }
     .page-navigation-feedback .ui-spinner { width: 1.75rem; height: 1.75rem; }
     .app-shell .episode-card-content, .app-shell .podcast-card-content, .app-shell .overview-podcast-content { flex-direction: column; gap: .75rem; }
     .app-shell .episode-card-controls { align-items: flex-start; width: 100%; gap: .5rem; }
+    .app-shell .episode-card-controls.card-actions-overlay { min-height: 70px; margin-left: inherit }
+
     .episode-card-controls > .flex { flex-wrap: wrap; }
     .episode-card-controls button, .podcast-card-content button, .overview-podcast-content button {
         min-width: 2.75rem; min-height: 2.75rem;
@@ -252,6 +258,9 @@ button:disabled { cursor: wait; opacity: .55; }
         margin-left: -3.25rem; align-self: stretch; align-items: center;
         justify-content: center; gap: .375rem;
         background: linear-gradient(to right, transparent, #1e293b 35%);
+    }
+    .app-shell .episode-card-content .episode-list-mobile-download {
+        display: flex; align-items: center; justify-content: center;
     }
     .app-shell .episode-card-controls > .flex { flex-direction: column; gap: .375rem; }
     .episode-card-content h3, .podcast-card-content h3, .overview-podcast-content h3 { padding-right: 3.25rem; }
