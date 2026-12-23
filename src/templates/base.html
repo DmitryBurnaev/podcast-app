@@ -47,6 +47,7 @@
     icon_play_circle
 %}
 {% from "snippets/modals.html" import modal_add_podcast, modal_add_episode, modal_action %}
+{% from "snippets/covers.html" import cover_image %}
 
 <body class="app-page bg-slate-900 min-h-screen" data-authenticated="{{ 'true' if is_authenticated else 'false' }}">
     {% block body %}
@@ -85,10 +86,10 @@
 
             <!-- Settings -->
             <div class="border-t border-slate-700 px-3 py-4">
-                <a href="#"
+                <a href="/padm/" target="_blank"
                     class="px-3 py-2 rounded-lg text-slate-300 hover:bg-slate-700 hover:text-white transition flex items-center gap-3">
                     {{ icon_settings() }}
-                    <span class="text-sm font-medium">Settings</span>
+                    <span class="text-sm font-medium">Admin</span>
                 </a>
             </div>
         </aside>
@@ -125,13 +126,8 @@
                     {% if is_authenticated %}
                     <div class="relative" id="user-dropdown">
                         <button id="user-dropdown-button" type="button" data-action="toggle-user-menu"
-                            class="flex items-center gap-3 text-slate-300 hover:text-white transition">
-                            <div
-                                class="w-8 h-8 rounded-full bg-slate-600 border-2 border-slate-500 flex items-center justify-center">
-                                <span class="text-sm font-medium text-slate-300">
-                                    {{ user_data.name[0] if user_data.name else 'U' }}</span>
-                            </div>
-                            <span class="app-user-name text-sm font-medium">{{ user_data.name or 'User' }}</span>
+                            class="flex items-center gap-1 text-slate-300 hover:text-white transition">
+                            {{ cover_image(user_data.avatar, 'w-8 h-8 rounded-full border-2 border-slate-700 shadow-lg') }}
                             {{ icon_chevron_down() }}
                         </button>
                         <div id="user-dropdown-menu"

@@ -162,6 +162,7 @@ def make_admin(app: "PodcastApp") -> Admin:
             secret_key=app.settings.app_secret_key.get_secret_value(),
             settings=app.settings,
         ),
+        favicon_url="/static/img/favicon.ico",
     )
     auth_opts: dict[str, bool] = {
         AuthSkip.SKIP_AUTH_API.value: True,

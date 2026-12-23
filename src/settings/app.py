@@ -173,6 +173,7 @@ class AppSettings(BaseSettings):
         default=None,
         description="UI timezone (from env UT_TIMEZONE, e.g. 'Europe/Moscow')",
     )
+    default_user_avatar: str = "podcast-default.jpg"
 
     @field_validator("ui_timezone", mode="before")
     @classmethod
