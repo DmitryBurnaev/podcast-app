@@ -73,14 +73,14 @@ async def progress_events(
     async def render_updates(episodes: dict[int, StreamEpisode]) -> str:
         progress = await operations.stream_progress(episodes.values())
         fragments = []
-        for episode_id, episode in episodes.items():
-            state = (episode.status, progress[episode_id])
-            if latest.get(episode_id) == state:
+        for current_id, episode in episodes.items():
+            state = (episode.status, progress[current_id])
+            if latest.get(current_id) == state:
                 continue
             if episode.download_key is None:
-                latest.pop(episode_id, None)
+                latest.pop(current_id, None)
             else:
-                latest[episode_id] = state
+                latest[current_id] = state
             fragments.append(
                 template.render(
                     episode=episode,

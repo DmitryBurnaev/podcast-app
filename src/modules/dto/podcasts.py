@@ -38,7 +38,7 @@ class EpisodeChapter:
     @property
     def as_dict(self) -> dict:
         """Return chapter fields as a dictionary."""
-        return asdict(self)  # noqa
+        return asdict(self)
 
     @property
     def start_str(self) -> str:  # ex.: 0:45:05
