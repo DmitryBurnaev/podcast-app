@@ -108,8 +108,8 @@
 
                 </div>
                 <div class="mobile-detail-actions episode-download-actions" aria-label="Episode actions">
-                    <button type="button" data-action="download-episode" data-id="{{ episode.id }}" aria-label="Download episode" title="Download episode">⬇️</button>
-                    <button type="button" data-action="cancel-episode" data-id="{{ episode.id }}" aria-label="Cancel download" title="Cancel download">⏹️</button>
+                    <button type="button" data-action="download-episode" data-id="{{ episode.id }}" aria-label="Download episode" title="Download episode">{{ icon_download() }}&nbsp;Download</button>
+                    <button type="button" data-action="cancel-episode" data-id="{{ episode.id }}" aria-label="Cancel download" title="Cancel download">{{ icon_close() }}&nbsp;Stop downloading</button>
                 </div>
 {% block refresh_episode_description %}<div data-refresh-region="episode-description" class="mobile-episode-description">
                     {% if episode.author %}<p class="text-sm text-slate-400 mb-2">{{ episode.author }}</p>{% endif %}

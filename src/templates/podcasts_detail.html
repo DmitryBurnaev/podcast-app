@@ -32,7 +32,7 @@
                 <div class="podcast-main-content">
                 <!-- Podcast Image -->
                 <div class="mb-4 flex justify-center">
-                    {{ cover_image(cover_url, 'w-24 h-24 rounded-full border-4 border-slate-700 shadow-lg') }}
+                    {{ cover_image(cover_url, 'w-36 h-36 rounded-lg') }}
                 </div>
 
                 <!-- Podcast Info -->
@@ -61,21 +61,12 @@
                         {% if podcast.download_automatically %}ON{% else %}OFF{% endif %}
                     </span>
                     </div>
-
-                    <!-- Created Date -->
-                    <div class="flex items-center gap-2 text-sm">
-                        {{ icon_calendar("w-4 h-4 text-slate-400 flex-shrink-0") }}
-                        <span class="text-slate-400 text-xs">
-                        Created: {% if podcast.created_at %}{{ podcast.created_at.strftime('%b %d, %Y') }}{% else %}N/A{% endif %}
-                    </span>
-                    </div>
-
-                    <!-- Updated Date (if available) -->
-                    {% if podcast.updated_at %}
+                    <!-- Last Published (if available) -->
+                    {% if podcast_stats.last_published_at %}
                         <div class="flex items-center gap-2 text-sm">
-                            {{ icon_refresh("w-4 h-4 text-slate-400 flex-shrink-0") }}
+                            {{ icon_calendar("w-4 h-4 text-slate-400 flex-shrink-0") }}
                             <span class="text-slate-400 text-xs">
-                                Updated: {{ podcast.updated_at.strftime('%b %d, %Y') }}
+                                Latest: {{ podcast_stats.last_published_at.strftime('%b %d, %Y') }}
                             </span>
                         </div>
                     {% endif %}
@@ -96,15 +87,6 @@
                         </div>
                     {% endif %}
 
-                    <!-- Last Published (if available) -->
-                    {% if podcast_stats.last_published_at %}
-                        <div class="flex items-center gap-2 text-sm">
-                            {{ icon_calendar("w-4 h-4 text-slate-400 flex-shrink-0") }}
-                            <span class="text-slate-400 text-xs">
-                        Last published: {{ podcast_stats.last_published_at.strftime('%b %d, %Y') }}
-                    </span>
-                        </div>
-                    {% endif %}
                 </div>
 
                 <!-- Add Episode Button -->
@@ -117,7 +99,7 @@
                 </div>
                 <div class="mobile-detail-actions" aria-label="Podcast actions">
                     <button type="button" data-action="add-episode" data-id="{{ podcast.id }}" data-name="{{ podcast.name }}" class="mobile-add-episode" aria-label="Add episode">{{ icon_plus() }} <span>Add Episode</span></button>
-                    <button type="button" data-action="open-detail-edit" data-id="{{ podcast.id }}" aria-label="Edit podcast" title="Edit podcast">✏️</button>
+                    <button type="button" data-action="open-detail-edit" data-id="{{ podcast.id }}" aria-label="Edit podcast" class="mobile-edit-podcast" title="Edit podcast">{{ icon_edit() }}</button>
                 </div>
             </div>
         </div>
