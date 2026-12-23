@@ -6,6 +6,7 @@ from litestar import Controller
 from litestar.connection import Request
 from litestar.response import Template
 
+from settings.app import get_app_settings
 from src.modules.common import constants as const
 from src.modules.common.types import AppRequestMayBeAuthenticated
 from src.modules.common.constants import AuthSkip
@@ -67,12 +68,14 @@ class BaseViewController(Controller):
             "avatar": None,
         }
         if current_user is not None:
+            app_settings = get_app_settings()
             user_data = {
                 "name": current_user.email_local_part or current_user.display_name,
                 "email": current_user.email,
-                "avatar": None,
+                "avatar": f"/static/img/{app_settings.default_user_avatar}",
             }
 
+        # TODO: check "we need this?"
         return {
             "current": "home",
             "navigation": const.NAVIGATION,

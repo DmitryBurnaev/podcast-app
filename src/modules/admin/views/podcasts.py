@@ -73,7 +73,6 @@ class PodcastAdminView(DashboardContentAdminView, model=Podcast):
         Podcast.name,
         Podcast.owner,
         Podcast.description,
-        Podcast.created_at,
         Podcast.publish_id,
         Podcast.download_automatically,
     )
