@@ -8,7 +8,7 @@ import subprocess
 import time
 import logging
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Iterable, Optional, TypedDict, NamedTuple
 from functools import partial, lru_cache
 
 from litestar.datastructures import UploadFile
@@ -120,20 +120,39 @@ async def check_state(episodes: Iterable["Episode"]) -> list[dict]:
     return result
 
 
-def progress_values(episode_status: str, current_state: dict | None) -> tuple[str, float, int, int]:
+class CurrentState(TypedDict):
+    processed_bytes: int
+    total_bytes: int
+    status: str
+
+
+class ProgressValues(NamedTuple):
+    status: str
+    completed: float | int = 0
+    processed: int = 0
+    total: int = 0
+
+
+def progress_values(
+    episode_status: str,
+    current_state: CurrentState | None,
+) -> ProgressValues:
     """Combine the persisted lifecycle status with Redis transfer counters."""
     if episode_status not in Episode.PROGRESS_STATUSES:
-        return str(episode_status), 100 if episode_status == EpisodeStatus.PUBLISHED else 0, 0, 0
+        completed = 100 if episode_status == EpisodeStatus.PUBLISHED else 0
+        return ProgressValues(str(episode_status), completed=completed)
 
     canceling = episode_status == EpisodeStatus.CANCELING
     if not current_state:
-        return str(EpisodeStatus.CANCELING if canceling else EpisodeStatus.DL_PENDING), 0, 0, 0
+        return ProgressValues(
+            status=str(EpisodeStatus.CANCELING if canceling else EpisodeStatus.DL_PENDING)
+        )
 
     processed = max(0, current_state["processed_bytes"])
     total = max(0, current_state["total_bytes"])
     completed = min(100, round(processed / total * 100, 2)) if total else 0
     status = str(EpisodeStatus.CANCELING if canceling else current_state["status"])
-    return status, completed, processed, total
+    return ProgressValues(status=status, completed=completed, processed=processed, total=total)
 
 
 async def reset_episode_progress(episode: Episode) -> None:

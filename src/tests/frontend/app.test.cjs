@@ -547,11 +547,11 @@ test('episode creation loads details by id when the response has only a card', a
     page.click(nodes['episode-creation-start-download']);
     await tick();
     const liveStatus = new Element({episodeId: '42', status: 'DOWNLOADING'});
-    liveStatus.querySelector = () => ({textContent: 'Downloading audio 45%'});
+    liveStatus.querySelector = () => ({textContent: 'Downloading 45%'});
     page.sendProgress([liveStatus]);
     assert.equal(nodes['episode-creation-start-download'].hidden, true);
     assert.equal(nodes['episode-creation-download'].hidden, false);
-    assert.equal(nodes['episode-creation-download-label'].textContent, 'Downloading audio 45%');
+    assert.equal(nodes['episode-creation-download-label'].textContent, 'Downloading 45%');
     assert.equal(nodes['episode-creation-download-bar'].value, 45);
     page.sendProgress([new Element({episodeId: '42', status: 'PUBLISHED'})]);
     assert.equal(nodes['episode-creation-download'].hidden, true);
@@ -581,12 +581,12 @@ test('creation panel reconnects to SSE and ignores the previous connection', asy
     assert.equal(oldSource.closed, true);
     assert.equal(page.eventSources.at(-1).url, '/episodes/progress/events/?episode_id=42');
     const liveStatus = new Element({episodeId: '42', status: 'DOWNLOADING'});
-    liveStatus.querySelector = () => ({textContent: 'Downloading audio 70%'});
+    liveStatus.querySelector = () => ({textContent: 'Downloading 70%'});
     page.sendProgress([liveStatus]);
     const oldStatus = new Element({episodeId: '42', status: 'DOWNLOADING'});
     oldStatus.querySelector = () => ({textContent: 'Waiting for download'});
     page.sendProgress([oldStatus], oldSource);
-    assert.equal(nodes['episode-creation-download-label'].textContent, 'Downloading audio 70%');
+    assert.equal(nodes['episode-creation-download-label'].textContent, 'Downloading 70%');
     assert.equal(nodes['episode-creation-download-bar'].value, 70);
     const completed = new Element({episodeId: '42', status: 'PUBLISHED'});
     page.sendProgress([completed]);
@@ -886,26 +886,26 @@ test('SSE updates the disabled player slider for each processing stage', () => {
     page.document.getElementById = id => ({'progress-slider': slider, 'player-status': label})[id] || getElementById(id);
 
     const status = new Element({episodeId: '42', status: 'DOWNLOADING'});
-    status.querySelector = () => ({textContent: 'Downloading audio 45%'});
+    status.querySelector = () => ({textContent: 'Downloading 45%'});
     page.sendProgress([status]);
     assert.equal(slider.disabled, true);
     assert.equal(slider.max, '100');
     assert.equal(slider.value, '45');
     assert.equal(styles.get('--player-progress'), '45%');
-    assert.equal(label.textContent, 'Downloading audio 45%');
+    assert.equal(label.textContent, 'Downloading 45%');
     assert.equal(slider.getAttribute('aria-valuenow'), '45');
 
-    status.querySelector = () => ({textContent: 'Processing audio'});
+    status.querySelector = () => ({textContent: 'Processing'});
     page.sendProgress([status]);
-    assert.equal(label.textContent, 'Processing audio');
+    assert.equal(label.textContent, 'Processing');
     assert.equal(styles.get('--player-progress'), '0%');
     assert.equal(slider.getAttribute('aria-valuenow'), null);
-    assert.equal(slider.getAttribute('aria-valuetext'), 'Processing audio');
+    assert.equal(slider.getAttribute('aria-valuetext'), 'Processing');
 
-    status.querySelector = () => ({textContent: 'Uploading audio 100%'});
+    status.querySelector = () => ({textContent: 'Uploading 100%'});
     page.sendProgress([status]);
     assert.equal(slider.disabled, true);
     assert.equal(slider.value, '100');
     assert.equal(styles.get('--player-progress'), '100%');
-    assert.equal(label.textContent, 'Uploading audio 100%');
+    assert.equal(label.textContent, 'Uploading 100%');
 });

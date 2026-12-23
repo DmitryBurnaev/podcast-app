@@ -96,13 +96,15 @@ async def progress_events(
         await pubsub.subscribe(owner_progress_channel(settings.redis, user_scope.user_id))
         try:
             notifications = await owner_notifications(user_scope.user_id)
-        except Exception:
-            logger.exception("Unable to restore background task notifications")
+        except Exception as exc:
+            logger.exception("Unable to restore background task notifications: %r", exc)
             notifications = []
+
         for saved_notification in notifications:
             yield ServerSentEventMessage(
                 event="task-snapshot", data=saved_notification.model_dump_json()
             )
+
         latest_tasks = {item.id: item.status for item in notifications}
         initial_ids = {episode_id} if episode_id is not None else set()
         snapshot = await operations.stream_snapshot(user_scope, initial_ids, include_active=True)

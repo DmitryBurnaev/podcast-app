@@ -38,7 +38,7 @@ class ProgressPodcastResponse(BaseModel):
     image_url: str | None = None
 
 
-class ProgressItemResponse(BaseModel):
+class ProgressItem(BaseModel):
     """API response with current episode processing progress."""
 
     status: str

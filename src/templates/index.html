@@ -86,22 +86,17 @@
                         <div class="flex-shrink-0">
                             {{ cover_image('/episodes/' ~ episode.id ~ '/cover/' if episode.image_id else '', 'icon-10 rounded-lg') }}
                         </div>
-
-{#                        <div#}
-{#                            class="flex-shrink-0 w-10 h-10 rounded-full bg-slate-700 flex items-center justify-center text-lg">#}
-{#                            {{ episode.podcast.icon }}#}
-{#                        </div>#}
                         <div class="flex-1 min-w-0">
                             <p class="text-sm font-semibold text-white mb-1 line-clamp-1">{{ episode.title }}</p>
                             <p class="text-xs text-slate-400 mb-2">
                                 {{ episode.podcast_name }} • {{ episode.created_at.strftime('%d %b, %Y %H:%M') }}
                             </p>
-                            {% include "snippets/episode_progress.html" %}
                         </div>
                         <div class="flex-shrink-0">
                             {{ icon_chevron_right("w-5 h-5 text-slate-400") }}
                         </div>
                     </div>
+                    {% include "snippets/episode_progress.html" %}
                 </a>
                 {% endfor %}
                 {% else %}

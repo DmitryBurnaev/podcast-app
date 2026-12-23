@@ -80,8 +80,8 @@
             DOWNLOADING: 'Downloading',
             CANCELING: 'Canceling',
             DL_PENDING: 'Waiting for download',
-            DL_EPISODE_DOWNLOADING: 'Downloading audio',
-            DL_EPISODE_POSTPROCESSING: 'Processing audio',
+            DL_EPISODE_DOWNLOADING: 'Downloading',
+            DL_EPISODE_POSTPROCESSING: 'Processing',
             DL_EPISODE_UPLOADING: 'Uploading audio',
             DL_COVER_DOWNLOADING: 'Downloading cover',
             DL_COVER_UPLOADING: 'Uploading cover'

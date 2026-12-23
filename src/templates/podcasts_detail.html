@@ -4,9 +4,9 @@
     <!-- Breadcrumbs -->
     <div class="flex">
         <nav class="flex items-center gap-2 text-sm text-slate-400">
-            <a href="/" class="breadcrumb-section hover:text-white transition">{{ icon_home() }} <span class="breadcrumb-label">Home</span></a>
+            <a href="/" class="breadcrumb-section hover:text-white transition">{{ icon_home() }} <span class="breadcrumb-label breadcrumb-label-mobile-hidden">Home</span></a>
             {{ icon_chevron_right("w-4 h-4") }}
-            <a href="/podcasts/" class="breadcrumb-section hover:text-white transition"><span class="breadcrumb-icon" aria-hidden="true">{{ icon_list() }}</span><span class="breadcrumb-label">Podcasts</span></a>
+            <a href="/podcasts/" class="breadcrumb-section hover:text-white transition"><span class="breadcrumb-icon" aria-hidden="true">{{ icon_list() }}</span><span class="breadcrumb-label breadcrumb-label-mobile-hidden">Podcasts</span></a>
             {{ icon_chevron_right("w-4 h-4") }}
             <span class="text-slate-300 font-medium">{{ podcast.name }}</span>
         </nav>
@@ -32,7 +32,7 @@
                 <div class="podcast-main-content">
                 <!-- Podcast Image -->
                 <div class="mb-4 flex justify-center">
-                    {{ cover_image(cover_url, 'w-36 h-36 rounded-lg') }}
+                    {{ cover_image(cover_url, 'w-36 h-36 rounded-lg border-4 border-slate-700 shadow-lg') }}
                 </div>
 
                 <!-- Podcast Info -->
