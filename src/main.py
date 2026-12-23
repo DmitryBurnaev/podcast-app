@@ -2,7 +2,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from enum import StrEnum
-from typing import Any, AsyncGenerator, TYPE_CHECKING
+from typing import Any, AsyncGenerator
 
 import rq
 import uvicorn
@@ -45,9 +45,6 @@ from src.modules.api.errors import (
 from src.modules.views import VIEW_CONTROLLERS
 from src.modules.common.types import OwnerScope
 from src.settings.app import APP_DIR, AppSettings, get_app_settings
-
-if TYPE_CHECKING:
-    pass
 
 logger = logging.getLogger("app")
 

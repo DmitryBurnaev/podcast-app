@@ -737,14 +737,13 @@ class EpisodeRepository(BaseRepository[Episode]):
                     if not (isinstance(value, bool) or value is None):
                         raise TypeError("Filter statement can take only boolean / None values")
 
-                    statement = statement.filter(isnot(field, value))  # noqa
+                    statement = statement.filter(isnot(field, value))
                 case _:
                     logger.warning(
                         "[DB] Unknown filter suffix '%s' | field: '%s'",
                         suffix,
                         field_name,
                     )
-                    statement = statement
 
             return statement
 

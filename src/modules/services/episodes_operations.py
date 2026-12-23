@@ -80,7 +80,7 @@ class EpisodeOperationHelpers:
             kwargs["result_ttl"] = NOTIFICATION_TTL
             kwargs["failure_ttl"] = NOTIFICATION_TTL
         try:
-            await asyncio.to_thread(queue.enqueue, task, *args, **kwargs)  # noqa
+            await asyncio.to_thread(queue.enqueue, task, *args, **kwargs)
         except Exception:
             if notification is not None:
                 try:
