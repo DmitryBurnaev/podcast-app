@@ -192,10 +192,10 @@ def get_episode_status_label(status: str) -> str:
     progress_labels = {
         "CANCELING": "Canceling",
         "DL_PENDING": "Waiting for download",
-        "DL_EPISODE_DOWNLOADING": "Downloading audio",
-        "DL_EPISODE_POSTPROCESSING": "Processing audio",
-        "DL_EPISODE_UPLOADING": "Uploading audio",
-        "DL_COVER_DOWNLOADING": "Downloading cover",
+        "DL_EPISODE_DOWNLOADING": "Downloading",
+        "DL_EPISODE_POSTPROCESSING": "Processing",
+        "DL_EPISODE_UPLOADING": "Uploading",
+        "DL_COVER_DOWNLOADING": "Getting cover",
         "DL_COVER_UPLOADING": "Uploading cover",
     }
     if str(status).upper() in progress_labels:

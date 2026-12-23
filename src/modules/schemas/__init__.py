@@ -27,7 +27,7 @@ from src.modules.schemas.podcasts import (
 )
 from src.modules.schemas.progress import (
     ProgressEpisodeResponse,
-    ProgressItemResponse,
+    ProgressItem,
     ProgressPodcastResponse,
 )
 from src.modules.schemas.statistics import AppStatistics, PodcastStatistics, RecentActivity
@@ -50,7 +50,7 @@ __all__ = (
     "PodcastTaskResponse",
     "PodcastUpdateRequest",
     "ProgressEpisodeResponse",
-    "ProgressItemResponse",
+    "ProgressItem",
     "ProgressPodcastResponse",
     "RecentActivity",
     "RefreshTokenRequest",

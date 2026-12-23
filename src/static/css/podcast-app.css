@@ -162,7 +162,8 @@ button:disabled { cursor: wait; opacity: .55; }
     [data-refresh-region="episode-metadata"] { position: relative; padding-right: 4rem; min-height: 3rem; }
     .episode-metadata-edit {
         display: flex; position: absolute; right: 0; bottom: 0; align-items: center; justify-content: center;
-        width: 2.75rem; height: 2.75rem; border-radius: .5rem; background: #334155; font-size: 1.15rem;
+        width: 2.75rem; height: 2.75rem; border-radius: .5rem; background: #334155;
+        color: white;
     }
     .episode-metadata-edit:focus-visible { outline: 2px solid #94a3b8; outline-offset: 2px; }
     .app-shell .episode-summary-card, .app-shell .podcast-summary-card {
@@ -212,7 +213,7 @@ button:disabled { cursor: wait; opacity: .55; }
     }
     .app-breadcrumbs .breadcrumb-section { flex: none; overflow: visible; }
     .app-breadcrumbs .breadcrumb-icon { display: inline-flex; }
-    .app-breadcrumbs .breadcrumb-label {
+    .app-breadcrumbs .breadcrumb-label-mobile-hidden {
         position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
         overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
     }

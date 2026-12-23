@@ -200,19 +200,24 @@ class TestDatabase:
 async def test_database(pytestconfig: pytest.Config) -> AsyncGenerator[TestDatabase, None]:
     """Provision only an explicitly named, isolated functional database."""
     settings = DBSettings()
-    base_name = os.environ.get("TEST_DB_NAME")
+    base_name = os.environ.get("TEST_DB_NAME", "podcast_test")
     if not base_name:
         raise RuntimeError("TEST_DB_NAME is required for functional tests.")
+
     if base_name in {settings.name, "postgres", "template0", "template1"}:
         raise RuntimeError("TEST_DB_NAME must identify a separate test database.")
+
     worker_id = getattr(pytestconfig, "workerinput", {}).get("workerid", "master")
     database_name = base_name if worker_id == "master" else f"{base_name}_{worker_id}"
     if not _DATABASE_NAME_RE.fullmatch(database_name):
         raise RuntimeError("TEST_DB_NAME may contain only letters, digits, and underscores.")
+
     url = make_url(settings.database_dsn).set(database=database_name)
     database = TestDatabase(url=url, name=database_name)
     admin_engine = create_async_engine(
-        url.set(database="postgres"), isolation_level="AUTOCOMMIT", poolclass=NullPool
+        url.set(database="postgres"),
+        isolation_level="AUTOCOMMIT",
+        poolclass=NullPool,
     )
     try:
         async with admin_engine.connect() as connection:

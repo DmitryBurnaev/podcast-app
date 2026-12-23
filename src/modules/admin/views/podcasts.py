@@ -1,18 +1,18 @@
 import logging
-from typing import Any
+from typing import Any, ClassVar
 
 from starlette.requests import Request
 
-from src.modules.admin.utils import (
-    format_instance_details_link,
-    format_datetime,
-    format_bool,
-    format_source_type,
-    format_episode_details_link,
-)
 from src.modules.admin.forms import LongTextAreaField
-from src.modules.db.models import Podcast, Episode, Cookie
+from src.modules.admin.utils import (
+    format_bool,
+    format_datetime,
+    format_episode_details_link,
+    format_instance_details_link,
+    format_source_type,
+)
 from src.modules.admin.views.base import BaseModelView
+from src.modules.db.models import Cookie, Episode, Podcast
 from src.modules.services.dashboard import invalidate_dashboard
 from src.modules.utils.common import utcnow
 
@@ -77,14 +77,14 @@ class PodcastAdminView(DashboardContentAdminView, model=Podcast):
         Podcast.publish_id,
         Podcast.download_automatically,
     )
-    column_formatters = {
+    column_formatters = {  # type: ignore[bad-assignment]
         Podcast.id: format_instance_details_link,
         Podcast.created_at: format_datetime,
         Podcast.download_automatically: format_bool,
     }
-    form_overrides = {"description": LongTextAreaField}
+    form_overrides: ClassVar = {"description": LongTextAreaField}  # type: ignore[bad-assignment]
     can_view_details = False
-    column_labels = {
+    column_labels = {  # type: ignore[bad-assignment]
         Podcast.id: "ID",
         Podcast.name: "Name",
         Podcast.publish_id: "Publish ID",
@@ -111,14 +111,14 @@ class EpisodeAdminView(DashboardContentAdminView, model=Episode):
     column_searchable_list = (Episode.title, Episode.source_id, Episode.watch_url)
     column_sortable_list = (Episode.id, Episode.title, Episode.created_at, Episode.published_at)
     column_default_sort = (Episode.id, True)
-    column_formatters = {
+    column_formatters = {  # type: ignore[bad-assignment]
         Episode.id: format_episode_details_link,
         Episode.created_at: format_datetime,
         Episode.published_at: format_datetime,
         Episode.source_type: format_source_type,
     }
-    form_overrides = {"description": LongTextAreaField}
-    column_labels = {
+    form_overrides: ClassVar = {"description": LongTextAreaField}  # type: ignore[bad-assignment]
+    column_labels = {  # type: ignore[bad-assignment]
         Episode.id: "ID",
         Episode.created_at: "Created At",
         Episode.owner_id: "Owner",
@@ -152,8 +152,8 @@ class CookieAdminView(BaseModelView, model=Cookie):
     form_columns = (Cookie.id, Cookie.source_type, Cookie.data)
     column_sortable_list = (Cookie.id, Cookie.source_type, Cookie.created_at, Cookie.updated_at)
     column_default_sort = (Cookie.id, True)
-    column_formatters = {
-        Cookie.id: format_instance_details_link,
+    column_formatters = {  # type: ignore[bad-assignment]
+        Cookie.id: format_instance_details_link,  # type: ignore[bad-assignment]
         Cookie.created_at: format_datetime,
         Cookie.updated_at: format_datetime,
     }

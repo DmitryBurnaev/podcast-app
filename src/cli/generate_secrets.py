@@ -29,6 +29,7 @@ def generate_secrets(path: Path) -> list[str]:
         key = match["key"]
         if key in assignments:
             raise ValueError(f"Duplicate {key}; keep one assignment before generating secrets")
+
         assignments[key] = (index, match["prefix"], match["value"])
 
     generated: list[str] = []

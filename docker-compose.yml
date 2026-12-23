@@ -1,7 +1,7 @@
 services:
   web:
     image: ${DOCKER_IMAGE:-podcast-app:latest}
-    platform: ${APP_PLATFORM:-}
+    platform: ${APP_PLATFORM:-linux/amd64}
     init: true
     build:
       context: .
@@ -31,7 +31,7 @@ services:
 
   background:
     image: ${DOCKER_IMAGE:-podcast-app:latest}
-    platform: ${APP_PLATFORM:-}
+    platform: ${APP_PLATFORM:-linux/amd64}
     init: true
     build:
       context: .
@@ -95,7 +95,7 @@ services:
 
   test:
     image: ${TEST_DOCKER_IMAGE:-podcast-app:test}
-    platform: ${APP_PLATFORM:-}
+    platform: ${APP_PLATFORM:-linux/amd64}
     profiles:
       - test
     env_file:
@@ -118,7 +118,7 @@ services:
 
   lint:
     image: ${TEST_DOCKER_IMAGE:-podcast-app:test}
-    platform: ${APP_PLATFORM:-}
+    platform: ${APP_PLATFORM:-linux/amd64}
     profiles:
       - test
     env_file:

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections.abc import Collection
+from typing import Any
 
 from redis.exceptions import RedisError
 
@@ -9,7 +10,7 @@ from src.modules.db.repositories import EpisodeRepository, PodcastRepository
 from src.modules.db.services import SASessionUOW
 from src.modules.schemas.progress import (
     ProgressEpisodeResponse,
-    ProgressItemResponse,
+    ProgressItem,
     ProgressPodcastResponse,
     StreamEpisode,
     StreamProgress,
@@ -22,19 +23,22 @@ logger = logging.getLogger(__name__)
 
 class ProgressOperations:
 
+    @staticmethod
     async def stream_snapshot(
-        self, user_scope: OwnerScope, episode_ids: Collection[int], *, include_active: bool
+        user_scope: OwnerScope,
+        episode_ids: Collection[int],
+        *,
+        include_active: bool,
     ) -> list[StreamEpisode]:
         async with SASessionUOW() as uow:
             return await EpisodeRepository(uow.session, scope=user_scope).stream_episodes(
                 episode_ids, include_active=include_active
             )
 
-    async def stream_progress(
-        self, episodes: Collection[StreamEpisode]
-    ) -> dict[int, StreamProgress]:
-        keys = {episode.download_key for episode in episodes if episode.download_key}
-        states: dict = {}
+    @staticmethod
+    async def stream_progress(episodes: Collection[StreamEpisode]) -> dict[int, StreamProgress]:
+        keys = {episode.download_key for episode in episodes if episode.download_key is not None}
+        states: dict[str, Any] = {}
         if keys:
             try:
                 states = await asyncio.wait_for(
@@ -43,20 +47,24 @@ class ProgressOperations:
             except RedisError, TimeoutError, ValueError:
                 logger.debug("Unable to read active progress from Redis")
 
-        updates = {}
+        updates: dict[int, StreamProgress] = {}
         for episode in episodes:
-            status, completed, _, size = progress_values(
-                episode.status, states.get(episode.download_key)
+            progress_result = progress_values(
+                episode_status=episode.status,
+                current_state=states.get(episode.download_key) if episode.download_key else None,
             )
-            updates[episode.id] = StreamProgress(status, completed, size)
+            updates[episode.id] = StreamProgress(
+                status=progress_result.status,
+                completed=progress_result.completed,
+                total_file_size=progress_result.total,
+            )
 
         return updates
 
+    @staticmethod
     async def get_progress(
-        self,
-        user_scope: OwnerScope,
-        episode_id: int | None = None,
-    ) -> dict[str, list[ProgressItemResponse]]:
+        user_scope: OwnerScope, episode_id: int | None = None
+    ) -> list[ProgressItem]:
         """Return active processing progress for the current user."""
         async with SASessionUOW() as uow:
             episode_repository = EpisodeRepository(uow.session, scope=user_scope)
@@ -70,13 +78,13 @@ class ProgressOperations:
 
             states = await check_state(episodes)
 
-        progress_items: list[ProgressItemResponse] = []
+        progress_items: list[ProgressItem] = []
         episodes_by_id = {episode.id: episode for episode in episodes}
         for state in states:
             episode = episodes_by_id[state["episode_id"]]
             podcast = podcasts.get(state["podcast_id"])
             progress_items.append(
-                ProgressItemResponse(
+                ProgressItem(
                     status=str(state["status"]),
                     completed=state["completed"],
                     current_file_size=state["current_file_size"],
@@ -90,4 +98,4 @@ class ProgressOperations:
                 )
             )
 
-        return {"progressItems": progress_items}
+        return progress_items

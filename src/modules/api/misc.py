@@ -17,7 +17,7 @@ from src.modules.db.services import SASessionUOW
 from src.modules.db.utils import cookie_file_ctx
 from src.modules.schemas.playlist import PlaylistEntryResponse, PlaylistResponse
 from src.modules.schemas.progress import (
-    ProgressItemResponse,
+    ProgressItem,
 )
 from src.modules.schemas.system import HealthCheck, SystemInfo
 from src.modules.services.progress import ProgressOperations
@@ -110,8 +110,9 @@ class ProgressAPIController(BaseApiController):
         self,
         user_scope: NamedDependency[OwnerScope],
         episode_id: FromQuery[int | None] = None,
-    ) -> dict[str, list[ProgressItemResponse]]:
-        return await ProgressOperations().get_progress(user_scope, episode_id)
+    ) -> dict[str, list[ProgressItem]]:
+        progres_items = await ProgressOperations().get_progress(user_scope, episode_id)
+        return {"progressItems": progres_items}
 
 
 def _prepare_description(data: dict) -> str:
