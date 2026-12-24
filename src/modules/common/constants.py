@@ -1,7 +1,4 @@
 import enum
-import json
-import os
-from pathlib import Path
 from types import MappingProxyType
 from typing import NamedTuple, ClassVar
 
@@ -95,20 +92,6 @@ class FileType(StringEnumMixin, enum.StrEnum):
     RSS = "RSS"
 
 
-def read_from_fixture(filename: str) -> list[dict[str, str]]:
-    filepath = Path(os.path.dirname(__file__)).parent / ".local" / "fixtures" / filename
-    if not filepath.exists():
-        return []
-    return json.loads(filepath.read_text())
-
-
-# Sample podcast data for UI demonstration
-PODCASTS = read_from_fixture("podcasts.json")
-
-# Sample episodes data for episodes list page
-EPISODES = read_from_fixture("episodes.json")
-
-
 def format_storage_size(size_mb: float) -> str:
     """Format storage size in human-readable format."""
     if size_mb >= 1024:
@@ -139,59 +122,11 @@ def format_file_size(bytes_size: int) -> str:
         return f"{bytes_size / (1024 * 1024 * 1024):.2f} GB"
 
 
-def normalize_episode_status(status: str) -> str:
-    """Convert episode status enum value to normalized string format.
-
-    Maps DB enum values (NEW, DOWNLOADING, PUBLISHED, ARCHIVED, ERROR)
-    to template-friendly strings (pending, downloading, published, error).
-    """
-    status_str = str(status).upper()
-    mapping = {
-        "NEW": "pending",
-        "DOWNLOADING": "downloading",
-        "PUBLISHED": "published",
-        "ARCHIVED": "published",  # Archived episodes are treated as published
-        "ERROR": "error",
-        "CANCELING": "downloading",  # Canceling is shown as downloading
-    }
-    return mapping.get(status_str, "pending")
-
-
-def get_episode_status_color(status: str) -> dict:
-    """Get color scheme for episode status badge."""
-    # Normalize status if it's an enum value
-    normalized_status = normalize_episode_status(status)
-
-    colors = {
-        "published": {
-            "bg": "bg-green-500/20",
-            "text": "text-green-400",
-            "border": "border-green-500/30",
-        },
-        "downloading": {
-            "bg": "bg-blue-500/20",
-            "text": "text-blue-400",
-            "border": "border-blue-500/30",
-        },
-        "error": {
-            "bg": "bg-red-500/20",
-            "text": "text-red-400",
-            "border": "border-red-500/30",
-        },
-        "pending": {
-            "bg": "bg-slate-500/20",
-            "text": "text-slate-400",
-            "border": "border-slate-500/30",
-        },
-    }
-    return colors.get(normalized_status, colors["pending"])
-
-
 def get_episode_status_label(status: str) -> str:
     """Get human-readable label for episode status."""
     progress_labels = {
         "CANCELING": "Canceling",
-        "DL_PENDING": "Waiting for download",
+        "DL_PENDING": "Pending",
         "DL_EPISODE_DOWNLOADING": "Downloading",
         "DL_EPISODE_POSTPROCESSING": "Processing",
         "DL_EPISODE_UPLOADING": "Uploading",
@@ -200,13 +135,5 @@ def get_episode_status_label(status: str) -> str:
     }
     if str(status).upper() in progress_labels:
         return progress_labels[str(status).upper()]
-    # Normalize status if it's an enum value
-    normalized_status = normalize_episode_status(status)
 
-    labels = {
-        "published": "Published",
-        "downloading": "Downloading",
-        "error": "Error",
-        "pending": "Pending",
-    }
-    return labels.get(normalized_status, "Unknown")
+    return str(status).capitalize()

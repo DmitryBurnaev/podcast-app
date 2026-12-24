@@ -103,9 +103,9 @@ button:disabled { cursor: wait; opacity: .55; }
 .episode-player-slider::-webkit-slider-thumb { appearance: none; margin-top: -.25rem; width: .875rem; height: .875rem; border-radius: 50%; background: var(--player-color); }
 .episode-player-slider::-moz-range-thumb { width: .875rem; height: .875rem; border: 0; border-radius: 50%; background: var(--player-color); }
 [data-refresh-region="episode-player"] .episode-player-slider:disabled { opacity: 1; }
-.ui-progress { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; min-width: 0; font-size: .75rem; color: #93c5fd; }
+.ui-progress { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; min-width: 0; font-size: .75rem;}
 .ui-progress [data-progress-label] { min-width: 0; overflow-wrap: anywhere; }
-.ui-progress-track { flex: 1 1 6rem; min-width: 4rem; height: .25rem; border-radius: .25rem; background: #334155; overflow: hidden; }
+.ui-progress-track { min-width: 21rem; height: .25rem; border-radius: .25rem; background: #334155; overflow: hidden; }
 .ui-progress-bar { height: 100%; background: #60a5fa; transition: width .3s ease; }
 .app-shell {
     height: 100vh;
@@ -202,6 +202,9 @@ button:disabled { cursor: wait; opacity: .55; }
         padding: .375rem 1rem;
         background: #1e293b;
     }
+    .app-shell .hide-on-small{
+        display: none !important;
+    }
     .app-shell .app-header-actions { flex: none; gap: .25rem; margin-left: .5rem; }
     .app-header-actions [data-refresh-region="app-statistics"],
     .app-header-divider, .app-user-name { display: none; }
@@ -269,7 +272,8 @@ button:disabled { cursor: wait; opacity: .55; }
         -webkit-mask-image: linear-gradient(to right, #000 60%, transparent 100%);
         mask-image: linear-gradient(to right, #000 60%, transparent 100%);
     }
-    .app-shell .podcast-card-metadata, .episode-card-metadata > :not(.episode-card-duration) { display: none; }
+    .app-shell .podcast-card-metadata, .episode-card-metadata > :not(.episode-card-duration, .episode-card-status) { display: none; }
+    .app-shell .episode-card-content .card-description { display: none; }
     .episode-card-status { margin-top: .375rem; padding-right: 3.25rem; }
     .app-shell .overview-podcast-content { min-height: 70px; }
     .app-shell .podcast-card-content { min-height: 70px; }
@@ -301,8 +305,7 @@ button:disabled { cursor: wait; opacity: .55; }
     [data-swipe-episode] .mobile-status-published, [data-swipe-episode] .mobile-status-error { display: none; }
     [data-swipe-episode][data-status="PUBLISHED"] .mobile-status-published { display: inline; color: #4ade80; }
     [data-swipe-episode][data-status="ERROR"] .mobile-status-error { display: inline; color: #f87171; }
-    [data-swipe-episode] .card-description, [data-swipe-episode] .episode-card-metadata,
-    [data-swipe-episode] .episode-card-status,
+    /*[data-swipe-episode] .card-description, [data-swipe-episode] .episode-card-metadata,*/
     [data-swipe-episode] [data-action="edit-episode"],
     [data-swipe-episode] [data-action="cancel-episode"],
     [data-swipe-episode] .episode-card-controls [data-action="delete-episode"] { display: none !important; }

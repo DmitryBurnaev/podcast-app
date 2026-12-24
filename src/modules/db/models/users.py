@@ -58,7 +58,7 @@ class User(BaseModel):
     @property
     def display_name(self) -> str:
         """Return the display name for this user."""
-        return self.email
+        return self.email_local_part
 
     @property
     def email_local_part(self) -> str:
@@ -66,6 +66,7 @@ class User(BaseModel):
         raw = (self.email or "").strip()
         if not raw:
             return ""
+
         local, sep, _ = raw.partition("@")
         return local if sep else raw
 

@@ -39,7 +39,7 @@ class TestAdminFormatters:
         assert format_invite_link(SimpleNamespace(token=None), "token") == "-"
 
     def test_file_size_sort__puts_unknown_sizes_last(self) -> None:
-        request = Request({"type": "http", "query_string": b"sortBy=size&sort=desc"})
+        request = Request({"type": "http", "query_string": b"sort_by=size&sort=desc"})
 
         statement = MediaFileAdminView().sort_query(select(File), request)
 

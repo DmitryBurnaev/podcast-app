@@ -79,7 +79,7 @@
             ARCHIVED: 'Archived',
             DOWNLOADING: 'Downloading',
             CANCELING: 'Canceling',
-            DL_PENDING: 'Waiting for download',
+            DL_PENDING: 'Pending',
             DL_EPISODE_DOWNLOADING: 'Downloading',
             DL_EPISODE_POSTPROCESSING: 'Processing',
             DL_EPISODE_UPLOADING: 'Uploading audio',
