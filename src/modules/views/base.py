@@ -56,6 +56,7 @@ class BaseViewController(Controller):
         }:
             context = context | {"page_shell": "fragments/base.html"}
             template_name = f"fragments/{template_name}"
+
         return Template(template_name=template_name, context=(base | context))
 
     @staticmethod
@@ -66,26 +67,31 @@ class BaseViewController(Controller):
             "name": None,
             "email": None,
             "avatar": None,
+            "is_superuser": False,
+            "is_authenticated": False,
         }
+        links: dict[str, Any] = {}
+        app_settings = get_app_settings()
         if current_user is not None:
-            app_settings = get_app_settings()
             user_data = {
-                "name": current_user.email_local_part or current_user.display_name,
+                "name": current_user.display_name,
                 "email": current_user.email,
                 "avatar": f"/static/img/{app_settings.default_user_avatar}",
+                "is_superuser": current_user.is_superuser,
+                "is_authenticated": current_user.is_authenticated,
             }
+            links["admin_files"] = (
+                f"{app_settings.admin.base_url}/file/list?sort_by=size&sort=desc&owner_id={current_user.id}"
+            )
 
-        # TODO: check "we need this?"
         return {
             "current": "home",
             "navigation": const.NAVIGATION,
-            "is_authenticated": current_user is not None,
-            "user_data": user_data,
-            "get_episode_status_color": const.get_episode_status_color,
+            "user": user_data,
             "get_episode_status_label": const.get_episode_status_label,
             "format_duration": const.format_duration,
             "format_file_size": const.format_file_size,
-            "normalize_episode_status": const.normalize_episode_status,
+            "links": links,
         }
 
     @classmethod

@@ -344,6 +344,15 @@ class Episode(BaseModel):
             podcast_name=self.podcast.name,
         )
 
+    @property
+    def in_progress(self) -> bool:
+        return self.status in (
+            EpisodeStatus.DOWNLOADING,
+            EpisodeStatus.DL_EPISODE_DOWNLOADING,
+            EpisodeStatus.DL_EPISODE_UPLOADING,
+            EpisodeStatus.DL_EPISODE_POSTPROCESSING,
+        )
+
 
 class Cookie(BaseModel):
     """Saving cookies (in netscape format) for accessing to auth-only resources"""

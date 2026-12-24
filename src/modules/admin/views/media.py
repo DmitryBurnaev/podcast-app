@@ -1,13 +1,16 @@
 from dataclasses import dataclass
+from http.client import HTTPException
 from typing import Any
 import urllib.parse
 
-from sqlalchemy import Select
+from sqladmin.filters import ForeignKeyFilter
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import async_object_session
 from sqladmin import action
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
+from modules.db import User
 from src.modules.admin.forms import ReadOnlyIntegerField, ReadOnlyTextField
 from src.modules.admin.utils import (
     format_bool,
@@ -70,18 +73,25 @@ class MediaFileAdminView(BaseModelView, model=File):
     column_searchable_list = (File.path, File.source_url, File.hash)
     column_sortable_list = (File.id, File.path, File.size, File.created_at)
     column_default_sort = (File.id, True)
-    column_formatters = {
+    # column_filters = [
+    #     ForeignKeyFilter(
+    #         foreign_key=File.owner_id,
+    #         foreign_display_field=User.email,
+    #         foreign_model=User,
+    #         title="Owner",
+    #     )
+    # ]
+    column_formatters = {  # type: ignore[bad-assignment]
         File.id: format_instance_details_link,
         File.size: format_file_size,
         File.available: format_bool,
         File.public: format_bool,
     }
-    form_overrides = {
+    form_overrides = {  # type: ignore[bad-assignment]
         "type": ReadOnlyTextField,
-        # "public": ReadOnlyBoolField,
         "size": ReadOnlyIntegerField,
     }
-    column_labels = {
+    column_labels = {  # type: ignore[bad-assignment]
         File.id: "ID",
         File.type: "Type",
         File.size: "Size",
@@ -92,13 +102,26 @@ class MediaFileAdminView(BaseModelView, model=File):
 
     def sort_query(self, stmt: Select, request: Request) -> Select:
         """Keep media rows with an unknown size at the end of size-sorted lists."""
-        if request.query_params.get("sortBy") != File.size.key:
+        if request.query_params.get("sort_by") != File.size.key:
             return super().sort_query(stmt, request)
 
         order_by = (
             File.size.desc() if request.query_params.get("sort") == "desc" else File.size.asc()
         )
         return stmt.order_by(order_by.nulls_last())
+
+    def list_query(self, request: Request) -> Select:
+        """
+        Extends standard select with filtering by provided owner_id
+        (using standard filters requires huge UI object in admin. It is not necessary)
+        """
+        if not (owner_id := request.query_params.get("owner_id")):
+            return super().list_query(request)
+
+        if not owner_id.isdigit():
+            raise ValueError(f"Invalid owner id: '{owner_id}'")
+
+        return select(self.model).filter_by(owner_id=int(owner_id))
 
     async def get_object_for_edit(self, request: Request) -> Any:
         """Load the edit context through the File repository."""

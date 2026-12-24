@@ -584,7 +584,7 @@ test('creation panel reconnects to SSE and ignores the previous connection', asy
     liveStatus.querySelector = () => ({textContent: 'Downloading 70%'});
     page.sendProgress([liveStatus]);
     const oldStatus = new Element({episodeId: '42', status: 'DOWNLOADING'});
-    oldStatus.querySelector = () => ({textContent: 'Waiting for download'});
+    oldStatus.querySelector = () => ({textContent: 'Pending'});
     page.sendProgress([oldStatus], oldSource);
     assert.equal(nodes['episode-creation-download-label'].textContent, 'Downloading 70%');
     assert.equal(nodes['episode-creation-download-bar'].value, 70);

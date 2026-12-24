@@ -16,7 +16,7 @@
                         {% if episode.icon %}<span class="mr-2">{{ episode.icon }}</span>{% endif %}
                         {{ episode.title }}
                     </h3>
-                    <div class="mobile-episode-meta">
+                    <div class="mobile-episode-meta {% if episode.in_progress %}hide-on-small{% endif %}">
                         {% if episode.length %}<span>{{ format_duration(episode.length) }}</span>{% endif %}
                         <span class="mobile-status-published" aria-label="Published" title="Published">✓</span>
                         <span class="mobile-status-error" aria-label="Error" title="Error">✕</span>
@@ -30,19 +30,19 @@
                     <!-- Additional Info -->
                     <div class="episode-card-metadata flex items-center gap-4 flex-wrap text-xs text-slate-500">
                         {% if episode.length %}
-                            <div class="episode-card-duration flex items-center gap-1">
+                            <div class="episode-card-duration flex items-center gap-1 {% if episode.in_progress %}hide-on-small{% endif %}">
                                 {{ icon_clock() }}
                                 <span>{{ format_duration(episode.length) }}</span>
                             </div>
                         {% endif %}
                         {% if episode.audio and episode.audio.size %}
-                            <div class="flex items-center gap-1">
+                            <div class="flex items-center gap-1{% if episode.in_progress %}hide-on-small{% endif %}">
                                 {{ icon_database() }}
                                 <span>{{ format_file_size(episode.audio.size) }}</span>
                             </div>
                         {% endif %}
                         {% if episode.published_at or episode.created_at %}
-                            <div class="flex flex-wrap items-center gap-3">
+                            <div class="flex flex-wrap items-center gap-3{% if episode.in_progress %}hide-on-small{% endif %}">
                                 {% if episode.published_at %}
                                     <div class="flex items-center gap-1"
                                          title="Publication date">
@@ -59,24 +59,16 @@
                                 {% endif %}
                             </div>
                         {% endif %}
+                        <div class="episode-card-status flex flex-wrap gap-4">{% include "snippets/episode_status.html" %}</div>
                     </div>
-                    <div class="episode-card-status">{% include "snippets/episode_status.html" %}</div>
-                </div>
 
-{#                <!-- Right Side: Status and Controls -->#}
-{#                <div class="card-actions-overlay flex flex-col items-end gap-3 flex-shrink-0">#}
-{#                    <!-- Control Buttons -->#}
-{#                    <button type="button" data-action="delete-podcast" data-id="{{ podcast.id }}" class="podcast-list-desktop-delete p-2 bg-red-600 hover:bg-red-700 text-white rounded-lg" title="Delete podcast" aria-label="Delete podcast">{{ icon_trash() }}</button>#}
-{#                    <button type="button" data-action="download-episode" data-id="{{ episode.id }}" class="podcast-list-mobile-add p-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg transition" title="Add Episode" aria-label="Add episode">{{ icon_plus("w-4 h-4") }}</button>#}
-{#                </div>#}
+                </div>
 
                 <!-- Right Side: Status and Controls -->
                 <div class="episode-card-controls card-actions-overlay flex flex-col items-end gap-3 flex-shrink-0">
                     <!-- Control Buttons -->
                     <div class="flex items-center gap-2">
-{#                        <button type="button" data-action="download-episode" data-id="{{ episode.id }}" class="p-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg" title="Download" aria-label="Download episode">{{ icon_download() }}</button>#}
                         <button type="button" data-action="download-episode" data-id="{{ episode.id }}" class="episode-list-mobile-download p-2 bg-slate-700 hover:bg-slate-600 text-white rounded-lg transition" title="Download" aria-label="Download episode">{{ icon_download() }}</button>
-{#                        <button type="button" data-action="cancel-episode" data-id="{{ episode.id }}" class="p-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg" title="Cancel download" aria-label="Cancel download">{{ icon_close() }}</button>#}
                     </div>
                     <div data-feedback data-operation-feedback hidden role="status" aria-live="polite"></div>
                 </div>
