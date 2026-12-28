@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+lockfile=/workspace/uv.lock
+artifact_hash=f1c58b825e0399a75b79b624011ad68df74569c4da6b7095d938d5b04639668b
+
+jq -cn --arg hash "$artifact_hash" --arg lockfile "$lockfile" '
+  def finding($detector; $verified; $raw; $file):
+    {DetectorName: $detector, Verified: $verified, Raw: $raw,
+     SourceMetadata: {Data: {Filesystem: {file: $file, line: 42}}}};
+  finding("SentryToken"; false; $hash; $lockfile),
+  finding("SentryToken"; true; $hash; $lockfile),
+  finding("SentryToken"; false; "different-value"; $lockfile),
+  finding("SentryToken"; false; $hash; "/workspace/other/uv.lock"),
+  finding("OtherDetector"; false; $hash; $lockfile)
+' | jq -c --arg lockfile "$lockfile" -f "$root/.github/scan/trufflehog-filter.jq" |
+  jq -s -e '
+    length == 4 and
+    all(.[]; has("Raw") | not) and
+    any(.[]; .Verified == true) and
+    any(.[]; .DetectorName == "OtherDetector") and
+    any(.[]; .SourceMetadata.Data.Filesystem.file == "/workspace/other/uv.lock") and
+    ([.[] | select(.DetectorName == "SentryToken" and .Verified == false and
+      .SourceMetadata.Data.Filesystem.file == "/workspace/uv.lock")] | length == 1)
+  ' > /dev/null

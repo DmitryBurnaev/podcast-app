@@ -139,7 +139,7 @@ def progress_values(
 ) -> ProgressValues:
     """Combine the persisted lifecycle status with Redis transfer counters."""
     if episode_status not in Episode.PROGRESS_STATUSES:
-        completed = 100 if episode_status == EpisodeStatus.PUBLISHED else 0
+        completed: float | int = 100 if episode_status == EpisodeStatus.PUBLISHED else 0
         return ProgressValues(str(episode_status), completed=completed)
 
     canceling = episode_status == EpisodeStatus.CANCELING

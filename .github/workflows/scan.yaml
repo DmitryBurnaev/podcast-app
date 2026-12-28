@@ -108,7 +108,6 @@ jobs:
             --severity "$TRIVY_SEVERITY" --exit-code 1 --format table "$RUNNER_TEMP/trivy-$TRIVY_TARGET.json"
 
   trufflehog:
-    if: github.event_name != 'pull_request'
     name: trufflehog
     runs-on: ubuntu-latest
     steps:
@@ -120,23 +119,26 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Run Trufflehog FS (report)
+        shell: bash
         run: |
-          ls -lah ${{ github.workspace }}
-          trufflehog filesystem ${{ github.workspace }} --results=verified,unknown --json > "${{ github.workspace }}/trufflehog-results.json"
+          set -o pipefail
+          trufflehog filesystem "$GITHUB_WORKSPACE" --results=verified,unknown --json --fail-on-scan-errors |
+            jq -c --arg lockfile "$GITHUB_WORKSPACE/uv.lock" -f .github/scan/trufflehog-filter.jq > "$RUNNER_TEMP/trufflehog-results.jsonl"
 
       - name: Upload scan results
         uses: actions/upload-artifact@v6
+        if: always()
         with:
           name: trufflehog-results
-          path: "${{ github.workspace }}/trufflehog-results.json"
+          path: "${{ runner.temp }}/trufflehog-results.jsonl"
           retention-days: 60
+          if-no-files-found: error
 
       - name: Run Trufflehog FS (alert)
         run: |
-          trufflehog filesystem ${{ github.workspace }} --results=verified,unknown --fail --github-actions
+          jq -s -e 'length == 0' "$RUNNER_TEMP/trufflehog-results.jsonl" > /dev/null
 
   gitleaks:
-    if: github.event_name != 'pull_request'
     name: gitleaks
     runs-on: ubuntu-latest
     steps:
@@ -171,7 +173,6 @@ jobs:
           gitleaks git . --verbose
 
   opengrep:
-    if: github.event_name != 'pull_request'
     name: opengrep
     runs-on: ubuntu-latest
     steps:

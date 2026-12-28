@@ -8,6 +8,12 @@ add it to `.gitignore` before running the tool and confirm it with
 `git check-ignore`. This applies to screenshots, traces, logs, generated
 reports, temporary files, caches, and local editor state.
 
+## Generated lockfile
+
+Treat `uv.lock` as generated. Do not edit it by hand or add annotations to it;
+change dependency inputs and let `uv` update the lockfile when needed. Keep
+scanner exceptions and other persistent configuration outside the lockfile.
+
 ## Project structure
 
 - `src/main.py` wires the Litestar application. `make_app()` configures

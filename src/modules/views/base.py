@@ -6,7 +6,6 @@ from litestar import Controller
 from litestar.connection import Request
 from litestar.response import Template
 
-from settings.app import get_app_settings
 from src.modules.common import constants as const
 from src.modules.common.types import AppRequestMayBeAuthenticated
 from src.modules.common.constants import AuthSkip
@@ -17,6 +16,7 @@ from src.modules.services.task_notifications import (
     TaskNotification,
     store_notification,
 )
+from src.settings.app import get_app_settings
 
 __all__ = ("BaseViewController", "get_optional_user")
 logger = logging.getLogger(__name__)
