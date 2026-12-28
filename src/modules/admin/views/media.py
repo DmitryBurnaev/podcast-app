@@ -1,16 +1,13 @@
 from dataclasses import dataclass
-from http.client import HTTPException
 from typing import Any
 import urllib.parse
 
-from sqladmin.filters import ForeignKeyFilter
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import async_object_session
 from sqladmin import action
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from modules.db import User
 from src.modules.admin.forms import ReadOnlyIntegerField, ReadOnlyTextField
 from src.modules.admin.utils import (
     format_bool,

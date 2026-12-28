@@ -26,22 +26,40 @@ def _controller() -> BaseViewController:
 
 class TestBaseControllerContext:
     @pytest.mark.parametrize(
-        ("user", "is_authenticated", "user_data"),
+        ("user", "user_data", "links"),
         [
             (
                 None,
-                False,
-                {"name": None, "email": None, "avatar": None},
+                {
+                    "name": None,
+                    "email": None,
+                    "avatar": None,
+                    "is_superuser": False,
+                    "is_authenticated": False,
+                },
+                {},
             ),
             (
                 make_user(email="test@podcast.dev"),
-                True,
-                {"name": "test", "email": "test@podcast.dev", "avatar": None},
+                {
+                    "name": "test",
+                    "email": "test@podcast.dev",
+                    "avatar": "/static/img/avatar.png",
+                    "is_superuser": False,
+                    "is_authenticated": True,
+                },
+                {"admin_files": "/admin/file/list?sort_by=size&sort=desc&owner_id=1"},
             ),
             (
-                make_user(email="fallback@podcast.dev"),
-                True,
-                {"name": "fallback", "email": "fallback@podcast.dev", "avatar": None},
+                make_user(id=42, email="admin@podcast.dev", is_superuser=True),
+                {
+                    "name": "admin",
+                    "email": "admin@podcast.dev",
+                    "avatar": "/static/img/avatar.png",
+                    "is_superuser": True,
+                    "is_authenticated": True,
+                },
+                {"admin_files": "/admin/file/list?sort_by=size&sort=desc&owner_id=42"},
             ),
         ],
     )
@@ -49,23 +67,27 @@ class TestBaseControllerContext:
         self,
         monkeypatch: pytest.MonkeyPatch,
         user: object | None,
-        is_authenticated: bool,
-        user_data: dict[str, str | None],
+        user_data: dict[str, str | bool | None],
+        links: dict[str, str],
     ) -> None:
         request = type("Request", (), {"scope": {"user": user}})()
+        monkeypatch.setattr(
+            "src.modules.views.base.get_app_settings",
+            lambda: SimpleNamespace(
+                default_user_avatar="avatar.png", admin=SimpleNamespace(base_url="/admin")
+            ),
+        )
 
         result = BaseViewController.get_base_context(request)
 
         assert result == {
             "current": "home",
             "navigation": const.NAVIGATION,
-            "is_authenticated": is_authenticated,
             "user": user_data,
-            # "get_episode_status_color": const.get_episode_status_color,
+            "links": links,
             "get_episode_status_label": const.get_episode_status_label,
             "format_duration": const.format_duration,
             "format_file_size": const.format_file_size,
-            # "normalize_episode_status": const.normalize_episode_status,
         }
 
     @pytest.mark.parametrize(

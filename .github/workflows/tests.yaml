@@ -91,6 +91,8 @@ jobs:
           package-manager-cache: false
       - name: Frontend tests
         run: make test-frontend
+      - name: Test TruffleHog exception
+        run: bash .github/scripts/test-trufflehog-filter
       - name: Validate shell syntax
         run: |
           for script in etc/bin/* .github/scripts/*; do
