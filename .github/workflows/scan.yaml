@@ -117,6 +117,8 @@ jobs:
           curl -sSfL https://raw.githubusercontent.com/trufflesecurity/trufflehog/main/scripts/install.sh | sh -s -- -b /usr/local/bin ${{ env.TRUFFLEHOG_VERSION }}
 
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Run Trufflehog FS (report)
         shell: bash

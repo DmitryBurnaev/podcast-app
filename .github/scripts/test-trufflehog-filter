@@ -13,12 +13,15 @@ jq -cn --arg hash "$artifact_hash" --arg lockfile "$lockfile" '
   finding("SentryToken"; true; $hash; $lockfile),
   finding("SentryToken"; false; "different-value"; $lockfile),
   finding("SentryToken"; false; $hash; "/workspace/other/uv.lock"),
-  finding("OtherDetector"; false; $hash; $lockfile)
+  finding("OtherDetector"; false; $hash; $lockfile),
+  finding("Github"; true; "example-token"; "/workspace/.git/config")
 ' | jq -c --arg lockfile "$lockfile" -f "$root/.github/scan/trufflehog-filter.jq" |
   jq -s -e '
-    length == 4 and
+    length == 5 and
     all(.[]; has("Raw") | not) and
     any(.[]; .Verified == true) and
+    any(.[]; .DetectorName == "Github" and .Verified == true and
+      .SourceMetadata.Data.Filesystem.file == "/workspace/.git/config") and
     any(.[]; .DetectorName == "OtherDetector") and
     any(.[]; .SourceMetadata.Data.Filesystem.file == "/workspace/other/uv.lock") and
     ([.[] | select(.DetectorName == "SentryToken" and .Verified == false and
