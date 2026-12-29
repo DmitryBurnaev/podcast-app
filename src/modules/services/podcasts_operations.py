@@ -38,7 +38,7 @@ from src.modules.services.redis import RedisClient
 from src.modules.services.storage import StorageS3
 from src.modules.services.task_queue import TaskQueue
 from src.modules.services.task_notifications import (
-    NOTIFICATION_TTL,
+    RQ_RESULT_TTL,
     new_notification,
     store_notification,
 )
@@ -346,12 +346,12 @@ class PodcastOperations:
         notification.job_id = job_id
         task.notification = notification
         kwargs["job_id"] = job_id
-        kwargs["result_ttl"] = NOTIFICATION_TTL
-        kwargs["failure_ttl"] = NOTIFICATION_TTL
+        kwargs["result_ttl"] = RQ_RESULT_TTL
+        kwargs["failure_ttl"] = RQ_RESULT_TTL
         try:
             await store_notification(notification)
             await RedisClient().async_set(
-                f"task-notifications:rss:{owner_id}:{args[0]}", job_id, NOTIFICATION_TTL
+                f"task-notifications:rss:{owner_id}:{args[0]}", job_id, RQ_RESULT_TTL
             )
             await asyncio.to_thread(queue.enqueue, task, *args, **kwargs)
         except Exception as exc:

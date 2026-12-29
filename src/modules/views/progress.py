@@ -2,6 +2,7 @@ from collections.abc import AsyncGenerator
 import json
 import logging
 from time import monotonic
+from typing import Literal
 
 from litestar import get
 from litestar.di import NamedDependency
@@ -27,13 +28,21 @@ STREAM_LIFETIME = 300.0
 logger = logging.getLogger(__name__)
 
 
-def _task_notification(message: dict | None, owner_id: int) -> TaskNotification | None:
+def _notification_event(
+    message: dict | None, owner_id: int
+) -> TaskNotification | Literal["history-changed"] | None:
     data = message.get("data") if message else None
     if not isinstance(data, (str, bytes)):
         return None
     try:
         payload = json.loads(data)
-        if not isinstance(payload, dict) or payload.get("type") != "task_notification":
+        if not isinstance(payload, dict):
+            return None
+
+        if payload.get("type") == "history_changed" and payload.get("owner_id") == owner_id:
+            return "history-changed"
+
+        if payload.get("type") != "task_notification":
             return None
         notification = TaskNotification.model_validate(payload.get("notification"))
     except ValueError, ValidationError:
@@ -135,8 +144,10 @@ async def progress_events(
             if now >= expires_at:
                 return
 
-            notification = _task_notification(message, user_scope.user_id)
-            if notification is not None:
+            notification = _notification_event(message, user_scope.user_id)
+            if notification == "history-changed":
+                yield ServerSentEventMessage(event="history-changed", data="{}")
+            elif isinstance(notification, TaskNotification):
                 latest_tasks[notification.id] = notification.status
                 yield ServerSentEventMessage(event="task", data=notification.model_dump_json())
 

@@ -1,8 +1,8 @@
-"""Owner-scoped, short-lived state for background task notifications."""
+"""Owner-scoped Redis history for task runs and browser feedback."""
 
+import asyncio
 import json
 import logging
-import asyncio
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import uuid4
@@ -11,12 +11,23 @@ from pydantic import BaseModel
 from rq.exceptions import NoSuchJobError
 from rq.job import Job
 
+from src.modules.schemas.notifications import OperationFeedback
 from src.modules.services.progress_events import owner_progress_channel
 from src.modules.services.redis import RedisClient
 from src.settings.db import get_redis_settings
 
 logger = logging.getLogger(__name__)
-NOTIFICATION_TTL = 24 * 60 * 60
+RQ_RESULT_TTL = 24 * 60 * 60
+NOTIFICATION_TTL = 7 * 24 * 60 * 60
+
+
+class FeedbackNotification(BaseModel):
+    """Persist an individual browser operation independently of RQ."""
+
+    id: str
+    owner_id: int
+    updated_at: float
+    feedback: OperationFeedback
 
 
 class TaskNotification(BaseModel):
@@ -46,48 +57,129 @@ def new_notification(
     )
 
 
-async def store_notification(notification: TaskNotification) -> None:
-    """Store each run independently and notify the owner's live connections."""
-    redis = RedisClient().async_redis
-    owner_key = f"task-notifications:owner:{notification.owner_id}"
-    item_key = f"task-notifications:item:{notification.id}"
-    notification.updated_at = datetime.now(UTC).timestamp()
-    async with redis.pipeline(transaction=True) as pipe:
-        pipe.set(item_key, notification.model_dump_json(), ex=NOTIFICATION_TTL)
-        pipe.zadd(owner_key, {notification.id: notification.updated_at})
-        pipe.zremrangebyscore(owner_key, "-inf", notification.updated_at - NOTIFICATION_TTL)
-        pipe.expire(owner_key, NOTIFICATION_TTL)
-        await pipe.execute()
+def _owner_key(owner_id: int) -> str:
+    return f"task-notifications:owner:{owner_id}"
+
+
+def _unread_key(owner_id: int) -> str:
+    return f"task-notifications:unread:{owner_id}"
+
+
+def _item_key(item_id: str) -> str:
+    return f"task-notifications:item:{item_id}"
+
+
+async def _publish(owner_id: int, task: TaskNotification | None = None) -> None:
+    payload = (
+        {"type": "task_notification", "notification": task.model_dump()}
+        if task
+        else {"type": "history_changed", "owner_id": owner_id}
+    )
     try:
-        await redis.publish(
-            owner_progress_channel(get_redis_settings(), notification.owner_id),
-            json.dumps({"type": "task_notification", "notification": notification.model_dump()}),
+        await RedisClient().async_redis.publish(
+            owner_progress_channel(get_redis_settings(), owner_id), json.dumps(payload)
         )
     except Exception:
-        logger.exception("Unable to publish background task notification")
+        logger.exception("Unable to publish notification update for owner %s", owner_id)
 
 
-async def owner_notifications(owner_id: int) -> list[TaskNotification]:
-    """Restore an owner's recent task states and reconcile terminal RQ results."""
-    redis = RedisClient().async_redis
-    owner_key = f"task-notifications:owner:{owner_id}"
-    ids = await redis.zrangebyscore(
-        owner_key, datetime.now(UTC).timestamp() - NOTIFICATION_TTL, "+inf"
+async def store_feedback(owner_id: int, feedback: OperationFeedback) -> None:
+    """Assign the owner, identifier and timestamp on the server."""
+    await store_notification(
+        FeedbackNotification(
+            id=f"feedback-{uuid4().hex}", owner_id=owner_id, updated_at=0, feedback=feedback
+        )
     )
+
+
+async def store_notification(notification: TaskNotification | FeedbackNotification) -> None:
+    """Update history and unread membership together, then notify live sessions."""
+    redis = RedisClient().async_redis
+    owner_id = notification.owner_id
+    task = notification if isinstance(notification, TaskNotification) else None
+    notification.updated_at = datetime.now(UTC).timestamp()
+    scores = {notification.id: notification.updated_at}
+    history = _owner_key(owner_id)
+    unread = _unread_key(owner_id)
+    async with redis.pipeline(transaction=True) as pipe:
+        pipe.set(_item_key(notification.id), notification.model_dump_json(), ex=NOTIFICATION_TTL)
+        pipe.zadd(history, scores)
+        # A running update preserves read state. A terminal update always reopens it.
+        pipe.zadd(unread, scores, xx=task is not None and task.status == "running")
+        for key in (history, unread):
+            pipe.zremrangebyscore(key, "-inf", notification.updated_at - NOTIFICATION_TTL)
+            pipe.expire(key, NOTIFICATION_TTL)
+        await pipe.execute()
+    await _publish(owner_id, task)
+
+
+async def _ids(key: str, since: float) -> list[str]:
+    ids = await RedisClient().async_redis.zrangebyscore(key, since, "+inf")
+    return [item.decode() if isinstance(item, bytes) else str(item) for item in ids]
+
+
+async def unread_count(owner_id: int) -> int:
+    """Count retained unread items in Redis without loading the history."""
+    cutoff = datetime.now(UTC).timestamp() - NOTIFICATION_TTL
+    return await RedisClient().async_redis.zcount(_unread_key(owner_id), cutoff, "+inf")
+
+
+async def unread_ids(owner_id: int) -> set[str]:
+    """Return only unread IDs still inside the retention window."""
+    cutoff = datetime.now(UTC).timestamp() - NOTIFICATION_TTL
+    return set(await _ids(_unread_key(owner_id), cutoff))
+
+
+async def mark_read(owner_id: int, through: float) -> None:
+    """Acknowledge the displayed snapshot without consuming later task results."""
+    redis = RedisClient().async_redis
+    async with redis.pipeline(transaction=True) as pipe:
+        pipe.zremrangebyscore(_unread_key(owner_id), "-inf", through)
+        await pipe.execute()
+    await _publish(owner_id)
+
+
+async def clear_notifications(owner_id: int) -> None:
+    """Remove only this user's history. Leave queue and RSS tracking keys intact."""
+    ids = await _ids(_owner_key(owner_id), float("-inf"))
+    if ids:
+        async with RedisClient().async_redis.pipeline(transaction=True) as pipe:
+            pipe.delete(*(_item_key(item) for item in ids))
+            pipe.zrem(_owner_key(owner_id), *ids)
+            pipe.zrem(_unread_key(owner_id), *ids)
+            await pipe.execute()
+    await _publish(owner_id)
+
+
+async def stored_notifications(
+    owner_id: int, *, tasks_only: bool = False
+) -> list[TaskNotification | FeedbackNotification]:
+    """Load retained items, limiting pop-up replay to the original 24-hour window."""
+    window = RQ_RESULT_TTL if tasks_only else NOTIFICATION_TTL
+    ids = await _ids(_owner_key(owner_id), datetime.now(UTC).timestamp() - window)
+    if tasks_only:
+        ids = [item for item in ids if not item.startswith("feedback-")]
     if not ids:
         return []
 
-    keys = [
-        f"task-notifications:item:{item.decode() if isinstance(item, bytes) else item}"
-        for item in ids
-    ]
-    values = await redis.mget(keys)
+    values = await RedisClient().async_redis.mget([_item_key(item) for item in ids])
+    result: list[TaskNotification | FeedbackNotification] = []
+    for item, value in zip(ids, values, strict=True):
+        if not value:
+            continue
+        model = FeedbackNotification if item.startswith("feedback-") else TaskNotification
+        notification = model.model_validate_json(value)
+        if notification.owner_id == owner_id:
+            result.append(notification)
+    return result
+
+
+async def owner_notifications(owner_id: int) -> list[TaskNotification]:
+    """Restore recent task states and reconcile terminal RQ results."""
     notifications = [
-        notification
-        for value in values
-        if value is not None
-        for notification in [TaskNotification.model_validate_json(value)]
-        if notification.owner_id == owner_id
+        item
+        for item in await stored_notifications(owner_id, tasks_only=True)
+        if isinstance(item, TaskNotification)
     ]
     for notification in notifications:
         if notification.status not in {"queued", "running"}:

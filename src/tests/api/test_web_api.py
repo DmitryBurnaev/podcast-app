@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from starlette.requests import Request
 
 from src.main import PodcastApp, make_app
+from src.modules.admin.app import make_admin
 from src.modules.admin.views.podcasts import PodcastAdminView
 from src.modules.auth.tokens import AuthTokenType, TokenPayload, encode_jwt
 from src.modules.common.constants import SourceType, format_file_size
@@ -27,6 +28,14 @@ from src.modules.db.models import Episode, File, Podcast, User, UserSession
 from src.modules.db.models.media import MediaType
 from src.modules.db.models.podcasts import EpisodeStatus
 from src.modules.db.repositories import EpisodeRepository, FileRepository
+from src.modules.schemas.notifications import OperationFeedback
+from src.modules.services.task_notifications import (
+    new_notification,
+    store_feedback,
+    store_notification,
+    stored_notifications,
+    unread_ids,
+)
 from src.modules.services import podcasts_operations
 from src.modules.tasks import DownloadEpisodeImageTask, DownloadEpisodeTask, GenerateRSSTask
 from src.modules.tasks.base import TaskResultCode
@@ -112,6 +121,134 @@ async def add_episode(
     return episode
 
 
+class TestNotificationHistory:
+    async def test_admin_can_clear_one_users_history(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        mocked_app_lifecycle: FakeLifecycle,
+        mocked_rq_queue: FakeTaskQueue,
+        mocked_redis: FakeRedis,
+        functional_session: AsyncSession,
+        db_user: User,
+        app_settings: AppSettings,
+    ) -> None:
+        monkeypatch.setattr("src.main.make_admin", make_admin)
+        monkeypatch.setattr("src.modules.auth.backends.get_app_settings", lambda: app_settings)
+        db_user.is_superuser = True
+        db_user.password = User.make_password("test-admin-password")
+        await functional_session.commit()
+        base = app_settings.admin.base_url
+        url = f"{base}/user/clear-notifications/{db_user.id}"
+        with TestClient(make_app(settings=app_settings)) as client:
+            assert client.post(url, follow_redirects=False).status_code == 302
+            login = client.post(
+                f"{base}/login",
+                data={"email": db_user.email, "password": "test-admin-password"},
+                follow_redirects=False,
+            )
+            assert login.status_code == 302
+            await store_feedback(db_user.id, OperationFeedback(message="Copied", level="success"))
+            assert client.get(url).status_code == 405
+            result = client.post(url, follow_redirects=False)
+            assert result.status_code == 303
+            assert result.headers["location"].endswith(f"/user/edit/{db_user.id}")
+            assert not await stored_notifications(db_user.id)
+            assert not await unread_ids(db_user.id)
+            edit_page = client.get(result.headers["location"])
+            assert edit_page.status_code == 200
+            assert url in edit_page.text
+            assert "Notifications cleared" in edit_page.text
+            mocked_redis.error = RedisConnectionError("offline")
+            failed = client.post(url, follow_redirects=True)
+            assert "Notification cleanup failed" in failed.text
+            assert "offline" not in failed.text
+
+    async def test_task_runs_are_independent_and_foreign_resources_have_no_title(
+        self,
+        browser_session: BrowserSession,
+        db_podcast: Podcast,
+        db_user: User,
+        functional_session: AsyncSession,
+    ) -> None:
+        foreign = User(email="foreign@podcast.example", password="hash", is_active=True)
+        functional_session.add(foreign)
+        await functional_session.flush()
+        private_episode = await add_episode(functional_session, foreign, db_podcast)
+        task = new_notification(db_user.id, "rss", db_podcast.id, "job")
+        await store_notification(task)
+        await store_notification(new_notification(foreign.id, "rss", db_podcast.id, "other"))
+        client = browser_session.client
+        url = "/web-api/notifications/"
+        opened = client.post(url + "open/").json()
+        assert len(opened) == 1
+        assert opened[0]["title"] == db_podcast.name
+        assert opened[0]["feedback"]["level"] == "pending"
+        await store_notification(task.model_copy(update={"status": "error"}))
+        await store_notification(new_notification(db_user.id, "rss", db_podcast.id, "retry"))
+        items = client.get(url).json()
+        assert [item["feedback"]["level"] for item in items] == ["pending", "error"]
+        assert all(item["unread"] for item in items)
+        assert items[1]["id"] == task.id
+        assert (
+            client.post(
+                url,
+                json={
+                    "message": "Test",
+                    "level": "warning",
+                    "resource": {"kind": "episode", "id": private_episode.id},
+                },
+            ).status_code
+            == 204
+        )
+        assert client.get(url).json()[0]["title"] is None
+
+    async def test_open_acknowledges_history_and_resolves_current_titles(
+        self,
+        browser_session: BrowserSession,
+        db_podcast: Podcast,
+        db_user: User,
+        functional_session: AsyncSession,
+    ) -> None:
+        client = browser_session.client
+        url = "/web-api/notifications/"
+        episode = await add_episode(functional_session, db_user, db_podcast)
+        for resource in (
+            None,
+            {"kind": "podcast", "id": db_podcast.id},
+            {"kind": "episode", "id": episode.id},
+        ):
+            response = client.post(
+                url, json={"message": "Changes saved.", "level": "success", "resource": resource}
+            )
+            assert response.status_code == 204
+
+        assert client.get(url + "count/").json() == 3
+        assert all(item["unread"] for item in client.get(url).json())
+        opened = client.post(url + "open/").json()
+        assert [item["title"] for item in opened] == [episode.title, db_podcast.name, None]
+        assert all(item["unread"] for item in opened)
+        assert client.get(url + "count/").json() == 0
+        assert not any(item["unread"] for item in client.post(url + "open/").json())
+        await functional_session.delete(episode)
+        await functional_session.commit()
+        deleted = client.get(url).json()[0]
+        assert deleted["title"] is None
+        assert deleted["feedback"]["resource"] == opened[0]["feedback"]["resource"]
+
+    def test_browser_cannot_override_owner_or_write_without_origin(
+        self, browser_session: BrowserSession
+    ) -> None:
+        client = browser_session.client
+        url = "/web-api/notifications/"
+        payload = {"message": "Copied", "level": "success"}
+        assert client.post(url, json=payload | {"owner_id": 42}).status_code == 400
+        assert (
+            client.post(url, json=payload, headers={"Origin": "https://other.example"}).status_code
+            == 403
+        )
+        assert client.get(url).json() == []
+
+
 class TestBrowserAuthentication:
     def test_cookie_authenticates_browser_routes_but_not_bearer_api(
         self, browser_session: BrowserSession
@@ -130,7 +267,13 @@ class TestBrowserAuthentication:
 
     @pytest.mark.parametrize(
         "path",
-        ["/web-api/podcasts/", "/web-api/episodes/", "/web-api/progress/", "/podcasts/?fragment=1"],
+        [
+            "/web-api/podcasts/",
+            "/web-api/episodes/",
+            "/web-api/progress/",
+            "/web-api/notifications/",
+            "/podcasts/?fragment=1",
+        ],
     )
     def test_missing_cookie_returns_json_without_redirect(
         self, browser_session: BrowserSession, path: str

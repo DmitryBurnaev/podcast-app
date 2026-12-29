@@ -450,6 +450,15 @@ class PodcastRepository(BaseRepository[Podcast]):
     model = Podcast
     scope_field = "owner_id"
 
+    async def notification_titles(self, ids: set[int]) -> dict[int, str]:
+        """Resolve current podcast titles within the repository's ownership scope."""
+        if not ids:
+            return {}
+
+        statement = select(Podcast.id, Podcast.name).where(Podcast.id.in_(ids))
+        rows = await self.session.execute(self._apply_scope_statement(statement))
+        return {resource_id: title for resource_id, title in rows}
+
     async def dashboard_cards(self, limit: int) -> list[DashboardPodcast]:
         """Read the fields displayed on the dashboard in podcast ID order."""
         statement = (
@@ -573,6 +582,15 @@ class EpisodeRepository(BaseRepository[Episode]):
 
     model = Episode
     scope_field = "owner_id"
+
+    async def notification_titles(self, ids: set[int]) -> dict[int, str]:
+        """Resolve current episode titles within the repository's ownership scope."""
+        if not ids:
+            return {}
+
+        statement = select(Episode.id, Episode.title).where(Episode.id.in_(ids))
+        rows = await self.session.execute(self._apply_scope_statement(statement))
+        return {resource_id: title for resource_id, title in rows}
 
     async def update_progress_status(
         self,

@@ -2,9 +2,12 @@ import logging
 from datetime import timedelta
 from typing import cast, Any
 
+from sqladmin import expose
+from starlette.responses import RedirectResponse, Response
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 
+from src.modules.services.task_notifications import clear_notifications
 from src.modules.services.email import send_invitation_email
 from src.modules.db.repositories import UserInviteRepository
 from src.settings.app import get_app_settings
@@ -19,6 +22,8 @@ from src.modules.admin.utils import (
     format_datetime,
     format_bool,
     format_invite_link,
+    register_error_alert,
+    register_success_alert,
 )
 
 __all__ = (
@@ -35,6 +40,7 @@ class UserAdminView(BaseModelView, model=User):
     """Provides logic for users' creation/updating"""
 
     form = UserAdminForm
+    edit_template = "user_edit.html"
     icon = "fa-solid fa-person-drowning"
     column_list = (User.id, User.is_active, User.is_superuser)
     column_details_list = (User.id, User.email, User.is_active, User.is_superuser)
@@ -51,6 +57,31 @@ class UserAdminView(BaseModelView, model=User):
         User.is_active: "Active",
         User.is_superuser: "Admin",
     }
+
+    @expose("/clear-notifications/{pk:int}", methods=["POST"])
+    async def clear_notifications(self, request: Request) -> Response:
+        """Clear notification history for the selected user after confirmation."""
+        user = await self.get_object_for_edit(request)
+        if user is None:
+            raise HTTPException(status_code=404, detail="User not found")
+
+        if not await self.check_can_edit(request, user):
+            raise HTTPException(status_code=403)
+
+        try:
+            await clear_notifications(user.id)
+        except Exception:
+            logger.exception("Unable to clear notifications for user %s", user.id)
+            register_error_alert(
+                "Notification cleanup failed", "Please try again later.", request=request
+            )
+        else:
+            register_success_alert(
+                "Notifications cleared", f"History cleared for user #{user.id}.", request=request
+            )
+        return RedirectResponse(
+            request.url_for("admin:edit", identity=self.identity, pk=user.id), status_code=303
+        )
 
     async def insert_model(self, request: Request, data: FormDataType) -> Any:
         """Create a new user and insert it into the database"""

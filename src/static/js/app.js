@@ -1,6 +1,7 @@
 (function () {
     'use strict';
     const {request, RequestError, responseError} = window.PodcastHTTP;
+    const history = window.PodcastNotifications;
     const operations = new Set();
     const finishingOperations = new Set();
     const rssTasks = new Map();
@@ -140,11 +141,17 @@
         const url = '/episodes/progress/events/' + (episodeId ? `?episode_id=${episodeId}` : '');
         const source = new EventSource(url);
         progressSource = source;
+        const refreshHistory = () => {
+            if (source === progressSource) history?.refresh();
+        };
+        source.addEventListener('open', refreshHistory);
+        source.addEventListener('history-changed', refreshHistory);
         source.addEventListener('task', event => {
             if (source !== progressSource) return;
             let task;
             try { task = JSON.parse(event.data); } catch { return; }
             showTaskNotification(task, false);
+            refreshHistory();
         });
         source.addEventListener('task-snapshot', event => {
             if (source !== progressSource) return;
@@ -271,7 +278,9 @@
         setCreatedEpisodeDownload(episode.status, statusLabel(episode.status));
         connectProgressStream(id);
         setCreationStatus(metadataOnly ? draftMessage : 'Episode created. Loading cover preview…', !metadataOnly);
-        if (metadataOnly) feedback(byId('addEpisodeModal'), draftMessage, 'warning');
+        const resource = {kind: 'episode', id};
+        if (metadataOnly) feedback(byId('addEpisodeModal'), draftMessage, 'warning', null, 'operation', resource);
+        else history?.record('Episode created.', 'success', resource);
         const cover = byId('episode-creation-cover');
         cover.hidden = true;
         cover.onload = () => {
@@ -379,7 +388,19 @@
         notificationContent(notification)?.append(control);
     }
 
-    function feedback(scope, text, kind = 'success', error = null, source = 'operation') {
+    function feedbackResource(scope) {
+        if (scope === byId('rss-feedback') || scope === podcastForm() || scope.dataset.form === 'create-episode') {
+            const id = Number(scope.dataset.id || podcastForm()?.dataset.id);
+            if (id) return {kind: 'podcast', id};
+        }
+        if (scope === byId('player-feedback') || scope === episodeForm()) {
+            const id = Number(episodeForm()?.dataset.id || detailEpisodeId());
+            if (id) return {kind: 'episode', id};
+        }
+        return null;
+    }
+
+    function feedback(scope, text, kind = 'success', error = null, source = 'operation', resource = null) {
         if (!scope) return;
         const box = scope.matches('[data-feedback]') ? scope : scope.querySelector('[data-operation-feedback], [data-feedback]:not(#rss-feedback)');
         if (!box) return;
@@ -418,6 +439,11 @@
         notification.append(close);
         stack.append(notification);
         notifications.set(box, notification);
+        // Persist operation outcomes. Transient request spinners are replaced by the
+        // result, and task pop-ups (including polling fallbacks) already live in Redis.
+        if (kind !== 'pending' && source !== 'task' && source !== 'task-fallback') {
+            history?.record(text, kind, resource || feedbackResource(scope));
+        }
         if (kind !== 'pending' || source !== 'task') {
             notificationTimers.set(notification, setTimeout(() => dismissNotification(notification), 10000));
         }
@@ -564,6 +590,7 @@
         }
         modal.classList.remove('is-closing');
         modal.hidden = true;
+        if (modal.id === 'notification-drawer') history?.close();
         modal.classList.add('hidden');
         modal.classList.remove('flex');
         activeModal = null;
@@ -592,16 +619,16 @@
         target?.focus({preventScroll: true});
     }
 
-    function showError(error) {
+    function showError(error, resource = null) {
         const modal = byId('actionModal');
         if (activeModal) {
-            return feedback(activeModal, error.message, 'error', error);
+            return feedback(activeModal, error.message, 'error', error, 'operation', resource);
         }
         byId('action-modal-title').textContent = 'Unable to complete action';
         byId('action-modal-description').textContent = '';
         byId('action-modal-confirm').hidden = true;
         openModal('actionModal');
-        return feedback(modal, error.message, 'error', error);
+        return feedback(modal, error.message, 'error', error, 'operation', resource);
     }
 
     function confirmDelete(kind, id, opener) {
@@ -694,11 +721,15 @@
                 return;
             }
             if (key.startsWith('podcast:') && scope.id === 'addEpisodeModal') setCreationActions('ready');
+            const [type, value] = key.split(':');
+            const resource = failure.details?.episode_id
+                ? {kind: 'episode', id: Number(failure.details.episode_id)}
+                : value ? {kind: type === 'cover' ? 'episode' : type, id: Number(value)} : null;
             let notification;
-            if (scope.matches('form, [data-modal]')) notification = feedback(scope, failure.message, 'error', failure);
+            if (scope.matches('form, [data-modal]')) notification = feedback(scope, failure.message, 'error', failure, 'operation', resource);
             else {
                 feedback(scope, '');
-                notification = showError(failure);
+                notification = showError(failure, resource);
             }
             if (failure.details?.episode_id) {
                 const link = document.createElement('a');
@@ -750,7 +781,8 @@
                             download_automatically: data.has('download_automatically')
                         }
                     }),
-                    async () => {
+                    async podcast => {
+                        history?.record('Podcast created.', 'success', {kind: 'podcast', id: podcast.id});
                         closeModal(true);
                         await refreshAfterSuccess();
                     });
@@ -830,6 +862,7 @@
         feedback(scope, 'Updating episodes…', 'pending');
         try {
             await refreshPage(url, true);
+            history?.record('Episode filters updated.', 'success');
             window.history.pushState({}, '', url.pathname + url.search);
             syncFilterForm();
             const search = byId('search-input');
@@ -886,6 +919,10 @@
         const id = Number(button.dataset.id);
         const scope = button.closest('[data-episode-card]') || episodeForm() || podcastForm() || byId('page-feedback');
         switch (button.dataset.action) {
+            case 'open-notifications':
+                openModal('notification-drawer', button);
+                if (activeModal?.id === 'notification-drawer') history?.open();
+                break;
             case 'open-detail-edit':
                 openModal('detailEditModal', button);
                 break;
@@ -959,6 +996,7 @@
                 await mutate(`${kind}:${confirmedId}`, activeModal, `Deleting ${kind}…`,
                     () => request(`/web-api/${kind === 'podcast' ? 'podcasts' : 'episodes'}/${confirmedId}/`, {method: 'DELETE'}),
                     async () => {
+                        history?.record(kind === 'podcast' ? 'Podcast deleted.' : 'Episode deleted.', 'success', {kind, id: confirmedId});
                         if (kind === 'podcast') rssTasks.delete(confirmedId);
                         closeModal(true);
                         const detailForm = kind === 'podcast' ? podcastForm() : episodeForm();
@@ -975,7 +1013,8 @@
                 await mutate(`episode:${id}`, scope, cancel ? 'Requesting cancellation…' : 'Starting download…',
                     () => request(`/web-api/episodes/${id}/${cancel ? 'cancel-downloading' : 'download'}/`, {method: 'PUT'}),
                     async episode => {
-                        if (!taskStreamReady() || cancel) feedback(scope, cancel ? 'Cancellation requested.' : 'Download started.');
+                        if (cancel) feedback(scope, 'Cancellation requested.', 'success', null, 'operation', {kind: 'episode', id});
+                        else if (!taskStreamReady()) feedback(scope, 'Download started.', 'success', null, 'task-fallback');
                         const card = button.closest('[data-episode-card]');
                         if (card) card.dataset.status = episode.status;
                         await refreshAfterSuccess();
@@ -1000,7 +1039,7 @@
                     () => request(`/episodes/${episodeId}/cover/refresh/`, {method: 'POST'}),
                     async () => {
                         dialog.close();
-                        if (!taskStreamReady()) feedback(byId('cover-feedback'), 'Cover refresh started. It will be updated soon.');
+                        if (!taskStreamReady()) feedback(byId('cover-feedback'), 'Cover refresh started. It will be updated soon.', 'success', null, 'task-fallback');
                     });
                 break;
             }
@@ -1081,12 +1120,12 @@
                 } else if (task.status === 'success') {
                     const podcast = await request(`/web-api/podcasts/${id}/`);
                     updateRss(podcast.rss_url);
-                    if (!taskStreamReady()) feedback(byId('rss-feedback'), 'RSS generated.');
+                    if (!taskStreamReady()) feedback(byId('rss-feedback'), 'RSS generated.', 'success', null, 'task-fallback');
                     rssTasks.delete(id);
                     refresh = true;
                 } else {
                     rssTasks.delete(id);
-                    if (!taskStreamReady()) feedback(byId('rss-feedback'), task.error || 'Unable to confirm the RSS task result. Check the feed or try again.', 'error');
+                    if (!taskStreamReady()) feedback(byId('rss-feedback'), task.error || 'Unable to confirm the RSS task result. Check the feed or try again.', 'error', null, 'task-fallback');
                 }
             }
             if (refresh) {
@@ -1229,6 +1268,8 @@
                         if (sequence !== episodeCreationSequence) return;
                         setCreationActions('complete');
                         setCreationStatus('Episode created, but its details could not be displayed.');
+                        history?.record('Episode created, but its details could not be displayed.', 'warning',
+                            id > 0 ? {kind: 'episode', id} : null);
                     }
                 }
                 syncButtons();

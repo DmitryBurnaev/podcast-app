@@ -34,7 +34,7 @@
         return new RequestError(extra && extra !== message ? `${message}\n${extra}` : message, status, details);
     }
 
-    async function request(url, {method = 'GET', data, html = false, timeout = 120000, signal} = {}) {
+    async function request(url, {method = 'GET', data, html = false, timeout = 120000, signal, keepalive = false} = {}) {
         const controller = new AbortController();
         const abortRequest = () => controller.abort();
         if (signal?.aborted) controller.abort();
@@ -47,7 +47,7 @@
             };
             if (data !== undefined) headers['Content-Type'] = 'application/json';
             const response = await root.fetch(url, {
-                method, headers, credentials: 'same-origin', cache: 'no-store',
+                method, headers, keepalive, credentials: 'same-origin', cache: 'no-store',
                 body: data === undefined ? undefined : JSON.stringify(data), signal: controller.signal,
             });
             if (response.redirected) throw responseError(null, 401);

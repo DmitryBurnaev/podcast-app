@@ -215,8 +215,18 @@ class FakeNotificationRedis:
         self.items[key] = value
         self.expirations[key] = ex
 
-    def zadd(self, key: str, values: dict[str, float]) -> None:
-        self.indexes.setdefault(key, {}).update(values)
+    def zadd(self, key: str, values: dict[str, float], *, xx: bool = False) -> None:
+        index = self.indexes.setdefault(key, {})
+        index.update({k: v for k, v in values.items() if not xx or k in index})
+
+    def zrem(self, key: str, *members: str) -> None:
+        for member in members:
+            self.indexes.get(key, {}).pop(member, None)
+
+    def delete(self, *keys: str) -> None:
+        for key in keys:
+            self.items.pop(key, None)
+            self.expirations.pop(key, None)
 
     def zremrangebyscore(self, key: str, minimum: str, maximum: float) -> None:
         self.indexes[key] = {k: v for k, v in self.indexes.get(key, {}).items() if v > maximum}
@@ -227,14 +237,18 @@ class FakeNotificationRedis:
     async def execute(self) -> None:
         self.parent._raise_if_configured()
 
+    async def zcount(self, key: str, minimum: float, maximum: str) -> int:
+        return len(await self.zrangebyscore(key, minimum, maximum))
+
     async def zrangebyscore(self, key: str, minimum: float, maximum: str) -> list[str]:
+        self.parent._raise_if_configured()
         return [k for k, v in self.indexes.get(key, {}).items() if v >= minimum]
 
     async def mget(self, keys: list[str]) -> list[str | None]:
         return [self.items.get(key) for key in keys]
 
     async def publish(self, channel: str, message: str) -> None:
-        self.parent.publish(channel, message)
+        await self.parent.async_publish(channel, message)
 
 
 class FakeMailer:

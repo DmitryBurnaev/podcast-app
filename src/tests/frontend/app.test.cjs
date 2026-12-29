@@ -5,7 +5,9 @@ const test = require('node:test');
 const vm = require('node:vm');
 const {RequestError, responseError} = require('../../static/js/http.js');
 
-const script = fs.readFileSync(path.join(__dirname, '../../static/js/app.js'), 'utf8');
+const script = ['notifications.js', 'app.js']
+    .map(name => fs.readFileSync(path.join(__dirname, '../../static/js', name), 'utf8'))
+    .join('\n');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function deferred() {
     let resolve, reject;
@@ -24,7 +26,7 @@ class Element {
         this.classList = {add() {}, remove() {}, toggle() {}};
     }
     append(child) { child.parentElement = this; this.children.push(child); }
-    replaceChildren() { this.children = []; }
+    replaceChildren(...children) { this.children = []; children.forEach(child => this.append(child)); }
     setAttribute(name, value) { this[name] = value; }
     removeAttribute(name) { delete this[name]; }
     getAttribute(name) { return this[name] ?? null; }
@@ -90,7 +92,7 @@ function editingPage(request, polling = false, enableSSE = false, extraNodes = {
                 polling && selector.startsWith('[data-refresh-region="overview"]') ? new Element() : null,
         querySelectorAll: selector => selector === '[data-action]' ? [remove] : selector === '[data-form]' ? [form] : [],
         addEventListener: (name, callback) => listeners.set(name, callback),
-        createElement: () => new Element(),
+        createElement: tag => Object.assign(new Element(), {tag}),
     };
     const context = {
         window: {PodcastHTTP: {request, RequestError, responseError}, location: {href: 'http://localhost/episodes/42/'}, addEventListener() {},
@@ -140,6 +142,90 @@ function editingPage(request, polling = false, enableSSE = false, extraNodes = {
         },
     };
 }
+
+function notificationDrawer() {
+    const list = new Element();
+    const modal = Object.assign(new Element({drawer: ''}), {id: 'notification-drawer', hidden: true});
+    modal.append(list);
+    return {
+        'notification-bell': new Element({action: 'open-notifications'}),
+        'notification-count': new Element(),
+        'notification-history': list,
+        'notification-drawer': modal,
+        'notification-status': new Element(),
+    };
+}
+
+test('drawer keeps opening markers across live updates and clears them after closing', async () => {
+    const nodes = notificationDrawer();
+    const list = nodes['notification-history'];
+    const badge = nodes['notification-count'];
+    const bell = nodes['notification-bell'];
+    const episode = {kind: 'episode', id: 42};
+    const items = [
+        {id: 'task', title: 'Title', updated_at: 300, unread: true,
+            feedback: {resource: episode, message: 'Downloading', level: 'pending'}},
+        {id: 'deleted', title: null, updated_at: 200, unread: false,
+            feedback: {resource: {kind: 'podcast', id: 1}, message: 'Deleted', level: 'success'}},
+        {id: 'error', title: null, updated_at: 100, unread: false,
+            feedback: {message: 'Invalid input', level: 'error'}},
+    ];
+    const page = editingPage(async (url, opts) => {
+        if (url.endsWith('count/')) return items.filter(item => item.unread).length;
+        const snapshot = structuredClone(items);
+        if (url.endsWith('open/') && opts.method === 'POST') items[0].unread = false;
+        return snapshot;
+    }, false, true, nodes);
+    await tick();
+    assert.equal(badge.textContent, '1');
+    page.click(bell);
+    await tick();
+    assert.equal(badge.hidden, true);
+    const entry = index => list.children[index].children[0];
+    assert.equal(entry(0).href, '/episodes/42/');
+    assert.equal(entry(0).children[0].textContent, 'New');
+    assert.equal(entry(1).tag, 'article');
+    assert.equal(entry(1).children[0].textContent, 'Podcast #1 <deleted>');
+    assert.equal(entry(2).tag, 'article');
+    assert.match(entry(2).className, /ui-feedback-error/);
+    const update = page.eventSources.at(-1).listeners.get('history-changed');
+    update();
+    await tick();
+    assert.equal(entry(0).children[0].textContent, 'New');
+    page.window.matchMedia = () => ({matches: true});
+    page.emit('keydown', {key: 'Escape', preventDefault() {}});
+    await tick();
+    page.click(bell);
+    await tick();
+    assert.equal(entry(0).children[0].textContent, 'Title');
+    items[0].unread = true;
+    items[0].feedback = {...items[0].feedback, level: 'success', message: 'Completed'};
+    update();
+    await tick();
+    assert.equal(list.children.length, 3);
+    assert.equal(entry(0).children[0].textContent, 'New');
+    assert.match(entry(0).className, /ui-feedback-success/);
+    assert.equal(badge.hidden, false);
+});
+
+test('saving an episode records its outcome once, independently of popup dismissal', async () => {
+    const writes = [];
+    const page = editingPage(async (url, opts) => {
+        if (url.endsWith('count/')) return 0;
+        if (url === '/web-api/notifications/') writes.push(opts.data);
+        if (opts?.method === 'PATCH') return {title: 'Updated'};
+        return '';
+    }, false, true, notificationDrawer());
+    page.send();
+    await tick();
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].message, 'Changes saved.');
+    assert.equal(writes[0].resource.id, 42);
+    assert.equal(writes[0].resource.kind, 'episode');
+    page.expireNotifications();
+    assert.equal(page.notifications.children.length, 0);
+    assert.equal(writes.length, 1);
+});
 
 test('episode swipe reveals deletion without treating vertical scrolling as a swipe', () => {
     const page = editingPage(() => assert.fail('No request expected'));

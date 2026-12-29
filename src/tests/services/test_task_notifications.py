@@ -1,13 +1,70 @@
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, Mock, create_autospec
 
 import pytest
 from rq.job import Job
 
+from src.modules.schemas.notifications import OperationFeedback
 from src.modules.services import task_notifications as notifications
 from src.tests.fakes import FakeRedis
 
 
 class TestTaskNotifications:
+    async def test_retention_uses_last_update_without_extending_popup_replay(
+        self, mocked_redis: FakeRedis, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        clock = Mock(spec=datetime)
+        start = datetime.now(UTC)
+        clock.now.return_value = start
+        monkeypatch.setattr(notifications, "datetime", clock)
+        task = notifications.new_notification(1, "cover", 42, "job")
+        await notifications.store_notification(task)
+        await notifications.store_feedback(1, OperationFeedback(message="Copied", level="success"))
+        clock.now.return_value = start + timedelta(hours=2)
+        task.status = "success"
+        await notifications.store_notification(task)
+        clock.now.return_value = start + timedelta(days=7, hours=1)
+        assert not await notifications.owner_notifications(1)
+        assert await notifications.stored_notifications(1) == [task]
+        assert await notifications.unread_ids(1) == {task.id}
+        clock.now.return_value = start + timedelta(days=7, hours=3)
+        assert not await notifications.stored_notifications(1)
+        assert not await notifications.unread_ids(1)
+
+    @pytest.mark.parametrize("terminal", ["success", "error", "cancelled"])
+    async def test_only_terminal_status_reopens_read_task(
+        self, mocked_redis: FakeRedis, terminal: str
+    ) -> None:
+        task = notifications.new_notification(1, "cover", 42, "job")
+        await notifications.store_notification(task)
+        assert await notifications.unread_ids(1) == {task.id}
+        await notifications.mark_read(1, task.updated_at)
+        task.status = "running"
+        await notifications.store_notification(task)
+        assert not await notifications.unread_ids(1)
+        await notifications.store_notification(task.model_copy(update={"status": terminal}))
+        await notifications.mark_read(1, task.updated_at)
+        assert await notifications.unread_ids(1) == {task.id}
+        assert [item.id for item in await notifications.stored_notifications(1)] == [task.id]
+
+    async def test_clear_is_scoped_and_leaves_job_tracking_intact(
+        self, mocked_redis: FakeRedis
+    ) -> None:
+        task = notifications.new_notification(1, "rss", 42, "job")
+        await notifications.store_notification(task)
+        mocked_redis.set("task-notifications:rss:1:42", "job")
+        for owner in (1, 2):
+            await notifications.store_feedback(
+                owner, OperationFeedback(message="Copied", level="success")
+            )
+        await notifications.clear_notifications(1)
+        assert not await notifications.stored_notifications(1)
+        assert not await notifications.unread_ids(1)
+        assert len(await notifications.stored_notifications(2)) == 1
+        assert len(await notifications.unread_ids(2)) == 1
+        assert len(mocked_redis.notifications.items) == 1
+        assert mocked_redis.get("task-notifications:rss:1:42") == "job"
+
     @pytest.mark.parametrize(
         ("state", "result", "expected"),
         [
@@ -43,8 +100,8 @@ class TestTaskNotifications:
         restored = await notifications.owner_notifications(1)
 
         assert [item.id for item in restored] == [own.id]
-        assert mocked_redis.notifications.expirations[f"task-notifications:item:{own.id}"] == 86400
-        assert mocked_redis.notifications.expirations["task-notifications:owner:1"] == 86400
+        assert mocked_redis.notifications.expirations[f"task-notifications:item:{own.id}"] == 604800
+        assert mocked_redis.notifications.expirations["task-notifications:owner:1"] == 604800
         assert [channel for channel, _ in mocked_redis.published] == [
             notifications.owner_progress_channel(notifications.get_redis_settings(), 1),
             notifications.owner_progress_channel(notifications.get_redis_settings(), 2),

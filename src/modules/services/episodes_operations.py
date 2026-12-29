@@ -37,7 +37,7 @@ from src.modules.services.episodes import EpisodeCreator
 from src.modules.services.progress_events import publish_progress_status
 from src.modules.services.task_queue import TaskQueue
 from src.modules.services.task_notifications import (
-    NOTIFICATION_TTL,
+    RQ_RESULT_TTL,
     TaskNotification,
     new_notification,
     store_notification,
@@ -77,8 +77,8 @@ class EpisodeOperationHelpers:
         kwargs["job_id"] = task_class.get_job_id(*args, **kwargs)
         if notification is not None:
             await store_notification(notification)
-            kwargs["result_ttl"] = NOTIFICATION_TTL
-            kwargs["failure_ttl"] = NOTIFICATION_TTL
+            kwargs["result_ttl"] = RQ_RESULT_TTL
+            kwargs["failure_ttl"] = RQ_RESULT_TTL
         try:
             await asyncio.to_thread(queue.enqueue, task, *args, **kwargs)
         except Exception:
