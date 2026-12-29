@@ -31,6 +31,7 @@ from src.modules.db.models.media import MediaType
 from src.modules.db.models.podcasts import EpisodeStatus
 from src.modules.services.dashboard import invalidate_dashboard
 from src.modules.services.progress_events import publish_progress_status
+from src.modules.services.redis import RedisClient
 from src.modules.tasks import DownloadEpisodeTask, DownloadEpisodeImageTask, GenerateRSSTask
 from src.modules.tasks.base import RQTask, TaskResultCode
 from src.modules.utils import common
@@ -157,28 +158,35 @@ class BrowserQueue(FakeTaskQueue):
             if isinstance(task, GenerateRSSTask):
                 podcast_id = int(str(args[0]))
                 job = BrowserJob(str(kwargs["job_id"]), podcast_id)
+                job.instance = task
                 self.jobs[job.id] = job
-                asyncio.run_coroutine_threadsafe(self.finish_rss(job), self.loop)
+                asyncio.run_coroutine_threadsafe(self.finish_rss(job, task), self.loop)
             elif isinstance(task, DownloadEpisodeTask):
                 asyncio.run_coroutine_threadsafe(
-                    self.finish_download(int(str(kwargs["episode_id"]))), self.loop
+                    self.finish_download(int(str(kwargs["episode_id"])), task), self.loop
                 )
         return entry
 
-    async def finish_download(self, episode_id: int) -> None:
+    async def finish_download(self, episode_id: int, task: DownloadEpisodeTask) -> None:
+        """Simulate the worker's progress and its terminal notification."""
+        await task._notify("running")
         for step in range(5):
             await asyncio.sleep(1)
             async with self.factory() as session:
                 episode = await session.scalar(select(Episode).where(Episode.id == episode_id))
                 if episode is None:
+                    await task._notify("error")
                     return
+
                 if episode.status == EpisodeStatus.CANCELING:
                     episode.status = EpisodeStatus.NEW
                     await session.commit()
                     await publish_progress_status(
                         [(episode.owner_id, episode.id)], self.redis_settings
                     )
+                    await task._notify("cancelled")
                     return
+
                 key = episode.audio_filename.partition(".")[0]
                 self.redis.content[key] = {
                     "event_key": key,
@@ -203,8 +211,12 @@ class BrowserQueue(FakeTaskQueue):
                         self.redis_settings.progress_pubsub_signal,
                     )
 
-    async def finish_rss(self, job: BrowserJob) -> None:
+        await task._notify("success")
+
+    async def finish_rss(self, job: BrowserJob, task: GenerateRSSTask) -> None:
+        """Simulate an RSS run, including the same notifications as a real worker."""
         job.state = JobStatus.STARTED
+        await task._notify("running")
         await asyncio.sleep(4)
         async with self.factory() as session:
             podcast = await session.scalar(select(Podcast).where(Podcast.id == job.podcast_id))
@@ -226,6 +238,7 @@ class BrowserQueue(FakeTaskQueue):
                 await session.commit()
                 job.outcome = TaskResultCode.SUCCESS
         job.state = JobStatus.FINISHED
+        await task._notify("success" if job.outcome == TaskResultCode.SUCCESS else "error")
 
 
 def make_browser_app() -> main.PodcastApp:
@@ -253,6 +266,7 @@ def make_browser_app() -> main.PodcastApp:
         media_cache_dir=Path("/private/tmp/podcast-browser-cache"),
     )
     redis = BrowserRedis()
+    patch.setattr(RedisClient, "async_redis", property(lambda _: redis.notifications))
     storage = BrowserStorage(service_url)
     if os.environ.get("BROWSER_COVER_FIXTURES") == "1":
         storage.files[COVER_FIXTURE_PATH] = (

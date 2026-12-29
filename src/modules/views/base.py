@@ -12,7 +12,7 @@ from src.modules.common.constants import AuthSkip
 from src.modules.db import User
 from src.modules.tasks.base import RQTask
 from src.modules.services.task_notifications import (
-    NOTIFICATION_TTL,
+    RQ_RESULT_TTL,
     TaskNotification,
     store_notification,
 )
@@ -114,8 +114,8 @@ class BaseViewController(Controller):
         )
         if notification is not None:
             await store_notification(notification)
-            kwargs["result_ttl"] = NOTIFICATION_TTL
-            kwargs["failure_ttl"] = NOTIFICATION_TTL
+            kwargs["result_ttl"] = RQ_RESULT_TTL
+            kwargs["failure_ttl"] = RQ_RESULT_TTL
         try:
             await asyncio.to_thread(app.rq_queue.enqueue, task, *args, **kwargs)
         except Exception:

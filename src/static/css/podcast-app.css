@@ -85,6 +85,23 @@ button:disabled { cursor: wait; opacity: .55; }
 .ui-feedback-success { color: #bbf7d0; background: #14532d; border-color: #22c55e; }
 .ui-feedback-warning { color: #fde68a; background: #78350f; border-color: #f59e0b; }
 .ui-feedback-pending { color: #ddd6fe; background: #581c87; border-color: #a855f7; }
+.notification-count {
+    position: absolute; top: -.1rem; right: -.25rem; min-width: 1.125rem;
+    padding: 0 .25rem; border-radius: 1rem; background: #e11d48; color: white;
+    font-size: .6875rem; line-height: 1.125rem; font-weight: 700;
+}
+#notification-drawer:not([hidden]) ~ #notification-stack { visibility: hidden; }
+.history-entry {
+    display: block; padding: .875rem 1rem; border: 1px solid; border-radius: .625rem;
+    font-size: .875rem; overflow-wrap: anywhere; white-space: pre-line;
+}
+a.history-entry:hover, a.history-entry:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.history-entry strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.history-entry time { display: block; font-size: .75rem; margin-top: .5rem; }
+.history-marker {
+    float: right; margin-left: .5rem; border-radius: .25rem; padding: .125rem .375rem;
+    background: rgb(0 0 0 / .25); font-size: .6875rem; font-weight: 700;
+}
 .ui-feedback-link { color: inherit; text-decoration: underline; font-weight: 600; }
 .ui-spinner {
     display: inline-block; width: 1rem; height: 1rem; flex-shrink: 0;
@@ -329,7 +346,7 @@ button:disabled { cursor: wait; opacity: .55; }
 }
 
 @media (max-width: 360px) {
-    .app-shell .app-notifications-button { display: none; }
+    .app-shell .app-header-actions { gap: .125rem; margin-left: .25rem; }
     .app-shell .app-main-content { padding: .75rem; }
     [data-episode-card] .icon-18, [data-podcast-card] .icon-18 { width: 56px !important; height: 56px !important; }
     .app-shell .overview-podcast-content { min-height: 56px; }

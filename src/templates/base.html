@@ -11,9 +11,10 @@
     <link rel="icon" type="image/png" href="/static/img/favicon.ico">
     <script src="/static/js/tailwind.3.4.17.js"></script>
     <script src="/static/js/htmx.2.0.8.min.js" defer></script>
-    <link rel="stylesheet" href="/static/css/podcast-app.css?v=26">
-    <script src="/static/js/http.js?v=2" defer></script>
-    <script src="/static/js/app.js?v=23" defer></script>
+    <link rel="stylesheet" href="/static/css/podcast-app.css?v=27">
+    <script src="/static/js/http.js?v=3" defer></script>
+    <script src="/static/js/notifications.js?v=1" defer></script>
+    <script src="/static/js/app.js?v=24" defer></script>
     {% endblock %}
 </head>
 {% from "snippets/icons.html" import
@@ -117,9 +118,14 @@
                         {{ icon_search("h-5 w-5") }}
                     </button>
                     <!-- Notifications -->
-                    <button class="app-notifications-button p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition" aria-label="Notifications">
+                    {% if user.is_authenticated %}
+                    <button id="notification-bell" type="button" data-action="open-notifications"
+                            class="app-notifications-button relative p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition"
+                            aria-label="Notifications" aria-haspopup="dialog" aria-controls="notification-drawer">
                         {{ icon_bell() }}
+                        <span id="notification-count" class="notification-count" hidden></span>
                     </button>
+                    {% endif %}
 
                     <div class="app-header-divider h-6 mr-2 w-px bg-slate-600"></div>
 
@@ -205,6 +211,23 @@
             <button type="button" data-action="confirm-rss" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg">Regenerate RSS</button>
         </div>
     </dialog>
+    {% if user.is_authenticated %}
+    <div id="notification-drawer" data-modal data-drawer hidden role="dialog" aria-modal="true"
+         aria-labelledby="notification-title" tabindex="-1" class="ui-drawer-overlay fixed inset-0 bg-black/50 z-50 hidden">
+        <div class="ui-drawer ui-drawer-layout bg-slate-800 border-l border-slate-700 shadow-xl">
+            <div class="flex items-center justify-between p-6 border-b border-slate-700">
+                <h2 id="notification-title" class="text-lg font-semibold text-white">Notifications</h2>
+                <button type="button" data-action="close-modal" aria-label="Close notifications" class="text-slate-400 hover:text-white transition">
+                    {{ icon_close() }}
+                </button>
+            </div>
+            <div class="ui-drawer-content p-4" tabindex="0">
+                <p id="notification-status" role="status" class="text-center text-slate-300 py-6"></p>
+                <ol id="notification-history" class="space-y-3"></ol>
+            </div>
+        </div>
+    </div>
+    {% endif %}
     <div id="notification-stack" class="ui-notification-stack" aria-live="polite" aria-relevant="additions"></div>
     <div id="page-navigation-feedback" class="page-navigation-feedback" role="status" hidden>
         <span class="ui-spinner" aria-hidden="true"></span>

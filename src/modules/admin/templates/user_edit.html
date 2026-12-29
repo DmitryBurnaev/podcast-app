@@ -1,0 +1,9 @@
+{% extends "sqladmin/edit.html" %}
+{% block edit_form %}
+  {{ super() }}
+  <form class="mt-3" method="post"
+        action="{{ url_for('admin:view-user-clear_notifications', pk=get_object_identifier(obj)) }}"
+        onsubmit="return confirm('Clear all notifications for user #{{ get_object_identifier(obj) }}?')">
+    <button class="btn btn-outline-danger" type="submit">Clear notifications</button>
+  </form>
+{% endblock %}
