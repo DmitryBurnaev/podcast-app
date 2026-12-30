@@ -86,9 +86,17 @@ button:disabled { cursor: wait; opacity: .55; }
 .ui-feedback-warning { color: #fde68a; background: #78350f; border-color: #f59e0b; }
 .ui-feedback-pending { color: #ddd6fe; background: #581c87; border-color: #a855f7; }
 .notification-count {
-    position: absolute; top: -.1rem; right: -.25rem; min-width: 1.125rem;
-    padding: 0 .25rem; border-radius: 1rem; background: #e11d48; color: white;
-    font-size: .6875rem; line-height: 1.125rem; font-weight: 700;
+    position: absolute;
+    top: -0.2rem;
+    right: -.05rem;
+    min-width: 1em;
+    padding: 0 .35rem;
+    border-radius: 1rem;
+    background: #e11d48;
+    color: white;
+    font-size: .4875rem;
+    line-height: 1.025rem;
+    font-weight: 700;
 }
 #notification-drawer:not([hidden]) ~ #notification-stack { visibility: hidden; }
 .history-entry {
