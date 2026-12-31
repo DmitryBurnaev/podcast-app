@@ -7,15 +7,17 @@
         {% set linked = resource and item.title is not none %}
         {% set tag = 'a' if linked else 'article' %}
         <li data-id="{{ item.id }}">
-            <{{ tag }} class="history-entry ui-feedback-{{ feedback.level }}"
+            <{{ tag }} class="history-entry block bg-slate-800 rounded-lg border border-slate-700 overflow-hidden p-3 pl-4{% if linked %} hover:border-slate-600 transition{% endif %}"
+                data-level="{{ feedback.level }}"
                 {% if linked %}id="notification-{{ item.id }}" href="/{{ resource.kind }}s/{{ resource.id }}/"{% endif %}>
                 <span class="history-marker"{% if not item.unread %} hidden{% endif %}>New</span>
+                <span class="sr-only">{{ feedback.level|capitalize }}.</span>
                 {% if resource %}
                     {% set title = item.title if linked else resource.kind|capitalize ~ ' #' ~ resource.id ~ ' <deleted>' %}
-                    <strong title="{{ title|e }}">{{ title|e }}</strong>
+                    <strong class="block truncate text-lg font-semibold text-white" title="{{ title|e }}">{{ title|e }}</strong>
                 {% endif %}
-                <span class="history-message">{{ feedback.message|e }}</span>
-                <time datetime="{{ timestamps[item.id] }}">{{ timestamps[item.id] }}</time>
+                <span class="history-message block text-sm {% if resource %}text-slate-400{% else %}font-semibold text-white{% endif %}">{{ feedback.message|e }}</span>
+                <time class="block mt-2 text-xs text-slate-400" datetime="{{ timestamps[item.id] }}">{{ timestamps[item.id] }}</time>
             </{{ tag }}>
         </li>
     {% endfor %}
