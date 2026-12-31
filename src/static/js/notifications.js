@@ -7,7 +7,9 @@
     const drawer = document.getElementById('notification-drawer');
     const panel = document.getElementById('notification-panel');
     const badge = document.getElementById('notification-badge');
-    const formatDate = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeStyle: 'short'});
+    // Match the episode cards while keeping timestamps in the viewer's time zone.
+    const formatDate = new Intl.DateTimeFormat('en-US', {month: 'short', day: '2-digit', year: 'numeric'});
+    const formatTime = new Intl.DateTimeFormat('en-GB', {hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
     const markers = new Set();
 
     function refresh() {
@@ -23,7 +25,9 @@
             if (list.hasAttribute('data-opening') && !marker.hidden) markers.add(row.dataset.id);
             if (markers.has(row.dataset.id)) marker.hidden = false;
             const time = row.querySelector('time');
-            time.textContent = formatDate.format(new Date(time.dateTime));
+            const instant = new Date(time.dateTime);
+            time.querySelector('[data-date]').textContent = formatDate.format(instant);
+            time.querySelector('[data-time]').textContent = formatTime.format(instant);
         }
     });
 

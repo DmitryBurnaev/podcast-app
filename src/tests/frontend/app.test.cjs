@@ -169,9 +169,17 @@ test('drawer keeps opening markers across HTMX swaps until closed', () => {
     const swap = (opening, unread) => {
         const marker = {hidden: !unread};
         const row = new Element({id: 'task'});
-        row.querySelector = selector => selector === '.history-marker' ? marker : {dateTime: '2025-01-10T12:34:00Z'};
+        const date = new Element();
+        const clock = new Element();
+        const time = {
+            dateTime: '2025-01-03T08:04:00',
+            querySelector: selector => selector === '[data-date]' ? date : clock,
+        };
+        row.querySelector = selector => selector === '.history-marker' ? marker : time;
         nodes['notification-history'] = {children: [row], hasAttribute: () => opening};
         panel['htmx:afterSwap']();
+        assert.equal(date.textContent, 'Jan 03, 2025');
+        assert.equal(clock.textContent, '08:04');
         return !marker.hidden;
     };
     update();
