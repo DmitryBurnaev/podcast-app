@@ -151,7 +151,7 @@
             let task;
             try { task = JSON.parse(event.data); } catch { return; }
             showTaskNotification(task, false);
-            refreshHistory();
+            if (['success', 'error', 'cancelled'].includes(task?.status)) refreshHistory();
         });
         source.addEventListener('task-snapshot', event => {
             if (source !== progressSource) return;
@@ -1013,7 +1013,7 @@
                 await mutate(`episode:${id}`, scope, cancel ? 'Requesting cancellation…' : 'Starting download…',
                     () => request(`/web-api/episodes/${id}/${cancel ? 'cancel-downloading' : 'download'}/`, {method: 'PUT'}),
                     async episode => {
-                        if (cancel) feedback(scope, 'Cancellation requested.', 'success', null, 'operation', {kind: 'episode', id});
+                        if (cancel) feedback(scope, 'Cancellation requested.', 'success', null, 'task-fallback');
                         else if (!taskStreamReady()) feedback(scope, 'Download started.', 'success', null, 'task-fallback');
                         const card = button.closest('[data-episode-card]');
                         if (card) card.dataset.status = episode.status;

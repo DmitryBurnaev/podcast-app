@@ -29,6 +29,11 @@ class FeedbackNotification(BaseModel):
     updated_at: float
     feedback: OperationFeedback
 
+    @property
+    def finished(self) -> bool:
+        """Exclude pending browser feedback, including previously stored records."""
+        return self.feedback.level != "pending"
+
 
 class TaskNotification(BaseModel):
     """Describe one owner's background task run and its latest state."""
@@ -40,6 +45,11 @@ class TaskNotification(BaseModel):
     job_id: str
     status: Literal["queued", "running", "success", "error", "cancelled"]
     updated_at: float
+
+    @property
+    def finished(self) -> bool:
+        """Only completed operations belong in the drawer and its unread count."""
+        return self.status in {"success", "error", "cancelled"}
 
 
 def new_notification(
@@ -94,6 +104,9 @@ async def store_feedback(owner_id: int, feedback: OperationFeedback) -> None:
 
 async def store_notification(notification: TaskNotification | FeedbackNotification) -> None:
     """Update history and unread membership together, then notify live sessions."""
+    if isinstance(notification, FeedbackNotification) and not notification.finished:
+        return
+
     redis = RedisClient().async_redis
     owner_id = notification.owner_id
     task = notification if isinstance(notification, TaskNotification) else None
@@ -104,8 +117,10 @@ async def store_notification(notification: TaskNotification | FeedbackNotificati
     async with redis.pipeline(transaction=True) as pipe:
         pipe.set(_item_key(notification.id), notification.model_dump_json(), ex=NOTIFICATION_TTL)
         pipe.zadd(history, scores)
-        # A running update preserves read state. A terminal update always reopens it.
-        pipe.zadd(unread, scores, xx=task is not None and task.status == "running")
+        if notification.finished:
+            pipe.zadd(unread, scores)
+        else:
+            pipe.zrem(unread, notification.id)
         for key in (history, unread):
             pipe.zremrangebyscore(key, "-inf", notification.updated_at - NOTIFICATION_TTL)
             pipe.expire(key, NOTIFICATION_TTL)
@@ -169,7 +184,7 @@ async def stored_notifications(
             continue
         model = FeedbackNotification if item.startswith("feedback-") else TaskNotification
         notification = model.model_validate_json(value)
-        if notification.owner_id == owner_id:
+        if notification.owner_id == owner_id and (tasks_only or notification.finished):
             result.append(notification)
     return result
 
@@ -182,7 +197,7 @@ async def owner_notifications(owner_id: int) -> list[TaskNotification]:
         if isinstance(item, TaskNotification)
     ]
     for notification in notifications:
-        if notification.status not in {"queued", "running"}:
+        if notification.finished:
             continue
         try:
             status = await asyncio.to_thread(_rq_status, notification)

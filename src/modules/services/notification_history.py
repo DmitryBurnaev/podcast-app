@@ -13,8 +13,6 @@ from src.modules.services.task_notifications import (
 
 _TASK_NAMES = {"rss": "RSS generation", "cover": "Cover refresh", "episode": "Episode download"}
 _STATUS_LABELS = {
-    "queued": "queued…",
-    "running": "in progress…",
     "success": "completed.",
     "error": "failed.",
     "cancelled": "cancelled.",
@@ -24,11 +22,7 @@ _STATUS_LABELS = {
 def _task_feedback(task: TaskNotification) -> OperationFeedback:
     return OperationFeedback(
         message=f"{_TASK_NAMES[task.kind]} {_STATUS_LABELS[task.status]}",
-        level=(
-            "pending"
-            if task.status in {"running", "queued"}
-            else "error" if task.status == "error" else "success"
-        ),
+        level="error" if task.status == "error" else "success",
         resource=ResourceReference(
             kind="podcast" if task.kind == "rss" else "episode", id=task.resource_id
         ),
