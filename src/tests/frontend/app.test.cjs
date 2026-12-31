@@ -897,6 +897,26 @@ test('a terminal SSE refresh deferred by editing is retried without losing edits
     assert.equal(page.fields[0].value, 'Unsaved "title"');
 });
 
+test('temporary refresh failures replace the popup without writing to history', async () => {
+    const writes = [];
+    let attempts = 0;
+    const page = editingPage(async (url, options = {}) => {
+        if (url === '/web-api/notifications/') {
+            writes.push(options.data);
+            return;
+        }
+        attempts++;
+        throw new RequestError('Temporary failure', 503);
+    }, true, true, notificationDrawer());
+    page.sendProgress([new Element({episodeId: '42', status: 'PUBLISHED'})]);
+    await page.poll();
+    await page.poll();
+    assert.equal(attempts, 2);
+    assert.equal(page.notifications.children.length, 1);
+    assert.match(notificationContent(page).children[0].textContent, /Retrying/);
+    assert.deepEqual(writes, []);
+});
+
 test('progress is not polled on an active episode page', async () => {
     let progressRequests = 0;
     const page = editingPage(url => {
