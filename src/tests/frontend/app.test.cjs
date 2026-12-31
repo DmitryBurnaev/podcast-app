@@ -144,68 +144,52 @@ function editingPage(request, polling = false, enableSSE = false, extraNodes = {
 }
 
 function notificationDrawer() {
-    const list = new Element();
     const modal = Object.assign(new Element({drawer: ''}), {id: 'notification-drawer', hidden: true});
-    modal.append(list);
+    const panel = new Element();
+    modal.append(panel);
+    for (const element of [modal, panel]) {
+        element.addEventListener = (name, callback) => { element[name] = callback; };
+    }
     return {
         'notification-bell': new Element({action: 'open-notifications'}),
-        'notification-count': new Element(),
-        'notification-history': list,
+        'notification-badge': new Element(),
+        'notification-panel': panel,
         'notification-drawer': modal,
-        'notification-status': new Element(),
     };
 }
 
-test('drawer keeps opening markers across live updates and clears them after closing', async () => {
+test('drawer keeps opening markers across HTMX swaps until closed', () => {
     const nodes = notificationDrawer();
-    const list = nodes['notification-history'];
-    const badge = nodes['notification-count'];
-    const bell = nodes['notification-bell'];
-    const episode = {kind: 'episode', id: 42};
-    const items = [
-        {id: 'task', title: 'Title', updated_at: 300, unread: true,
-            feedback: {resource: episode, message: 'Downloading', level: 'pending'}},
-        {id: 'deleted', title: null, updated_at: 200, unread: false,
-            feedback: {resource: {kind: 'podcast', id: 1}, message: 'Deleted', level: 'success'}},
-        {id: 'error', title: null, updated_at: 100, unread: false,
-            feedback: {message: 'Invalid input', level: 'error'}},
-    ];
-    const page = editingPage(async (url, opts) => {
-        if (url.endsWith('count/')) return items.filter(item => item.unread).length;
-        const snapshot = structuredClone(items);
-        if (url.endsWith('open/') && opts.method === 'POST') items[0].unread = false;
-        return snapshot;
-    }, false, true, nodes);
-    await tick();
-    assert.equal(badge.textContent, '1');
-    page.click(bell);
-    await tick();
-    assert.equal(badge.hidden, true);
-    const entry = index => list.children[index].children[0];
-    assert.equal(entry(0).href, '/episodes/42/');
-    assert.equal(entry(0).children[0].textContent, 'New');
-    assert.equal(entry(1).tag, 'article');
-    assert.equal(entry(1).children[0].textContent, 'Podcast #1 <deleted>');
-    assert.equal(entry(2).tag, 'article');
-    assert.match(entry(2).className, /ui-feedback-error/);
+    const panel = nodes['notification-panel'];
+    const modal = nodes['notification-drawer'];
+    const page = editingPage(async () => {}, false, true, nodes);
+    const triggers = [];
+    page.window.htmx.trigger = (target, name) => triggers.push([target, name]);
     const update = page.eventSources.at(-1).listeners.get('history-changed');
+    const swap = (opening, unread) => {
+        const marker = {hidden: !unread};
+        const row = new Element({id: 'task'});
+        row.querySelector = selector => selector === '.history-marker' ? marker : {dateTime: '2025-01-10T12:34:00Z'};
+        nodes['notification-history'] = {children: [row], hasAttribute: () => opening};
+        panel['htmx:afterSwap']();
+        return !marker.hidden;
+    };
     update();
-    await tick();
-    assert.equal(entry(0).children[0].textContent, 'New');
+    assert.deepEqual(triggers.pop(), [nodes['notification-badge'], 'notifications-refresh']);
+    page.click(nodes['notification-bell']);
+    assert.deepEqual(triggers.pop(), [modal, 'notifications-open']);
+    assert.equal(swap(true, true), true);
+    update();
+    assert.deepEqual(triggers.pop(), [panel, 'notifications-refresh']);
+    assert.equal(swap(false, false), true);
     page.window.matchMedia = () => ({matches: true});
     page.emit('keydown', {key: 'Escape', preventDefault() {}});
-    await tick();
-    page.click(bell);
-    await tick();
-    assert.equal(entry(0).children[0].textContent, 'Title');
-    items[0].unread = true;
-    items[0].feedback = {...items[0].feedback, level: 'success', message: 'Completed'};
-    update();
-    await tick();
-    assert.equal(list.children.length, 3);
-    assert.equal(entry(0).children[0].textContent, 'New');
-    assert.match(entry(0).className, /ui-feedback-success/);
-    assert.equal(badge.hidden, false);
+    assert.deepEqual(triggers.pop(), [nodes['notification-badge'], 'notifications-refresh']);
+    page.click(nodes['notification-bell']);
+    assert.equal(swap(true, false), false);
+    assert.equal(swap(false, true), true);
+    modal['htmx:afterRequest']({detail: {failed: true}});
+    assert.match(panel.textContent, /Unable to load/);
 });
 
 test('saving an episode records its outcome once, independently of popup dismissal', async () => {

@@ -122,6 +122,36 @@ async def add_episode(
 
 
 class TestNotificationHistory:
+    async def test_drawer_fragments_acknowledge_only_on_open(
+        self, browser_session: BrowserSession, db_podcast: Podcast, db_user: User
+    ) -> None:
+        client = browser_session.client
+        client.headers["HX-Request"] = "true"
+        url = "/notifications/"
+        assert "No notifications" in client.get(url).text
+        task = new_notification(db_user.id, "rss", db_podcast.id, "job")
+        await store_notification(task.model_copy(update={"status": "success"}))
+        await store_feedback(db_user.id, OperationFeedback(message="<b>Oops</b>", level="error"))
+        assert 'class="notification-count">2</span>' in client.get(url + "count/").text
+        snapshot = client.get(url)
+        assert snapshot.status_code == 200
+        assert snapshot.headers["content-type"].startswith("text/html")
+        assert f'href="/podcasts/{db_podcast.id}/"' in snapshot.text
+        assert db_podcast.name in snapshot.text
+        assert "&lt;b&gt;Oops&lt;/b&gt;" in snapshot.text
+        assert snapshot.text.count("<article") == 1
+        assert 'hx-swap-oob="innerHTML"' in snapshot.text
+        assert await unread_ids(db_user.id)
+        denied = client.post(url + "open/", headers={"Origin": "https://other.example"})
+        assert denied.status_code == 403
+        opened = client.post(url + "open/")
+        assert opened.status_code == 200
+        assert "data-opening" in opened.text
+        assert opened.text.count('class="history-marker">New') == 2
+        assert not await unread_ids(db_user.id)
+        assert not client.get(url + "count/").text.strip()
+        assert client.get(url).text.count('class="history-marker" hidden') == 2
+
     async def test_admin_can_clear_one_users_history(
         self,
         monkeypatch: pytest.MonkeyPatch,
@@ -237,6 +267,9 @@ class TestNotificationHistory:
         deleted = client.get(url).json()[0]
         assert deleted["title"] is None
         assert deleted["feedback"]["resource"] == opened[0]["feedback"]["resource"]
+        html = client.get("/notifications/").text
+        assert f"Episode #{episode.id} &lt;deleted&gt;" in html
+        assert f'href="/episodes/{episode.id}/"' not in html
 
     def test_browser_cannot_override_owner_or_write_without_origin(
         self, browser_session: BrowserSession
@@ -286,6 +319,16 @@ class TestBrowserAuthentication:
         response = client.get(path, follow_redirects=False)
         assert response.status_code == 401
         assert response.json()["error"]["code"] == "AUTH_MISSING"
+        assert "location" not in response.headers
+
+    @pytest.mark.parametrize("path", ["/notifications/", "/notifications/count/"])
+    def test_htmx_does_not_swap_a_login_page_into_the_drawer(
+        self, browser_session: BrowserSession, path: str
+    ) -> None:
+        client = browser_session.client
+        client.cookies.clear()
+        response = client.get(path, headers={"HX-Request": "true"}, follow_redirects=False)
+        assert response.status_code == 401
         assert "location" not in response.headers
 
     def test_expired_cookie_returns_json(

@@ -4,123 +4,51 @@
     if (!bell) return;
 
     const {request} = window.PodcastHTTP;
-    const endpoint = '/web-api/notifications/';
-    const badge = document.getElementById('notification-count');
-    const list = document.getElementById('notification-history');
-    const status = document.getElementById('notification-status');
+    const drawer = document.getElementById('notification-drawer');
+    const panel = document.getElementById('notification-panel');
+    const badge = document.getElementById('notification-badge');
     const formatDate = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeStyle: 'short'});
-    let markers = null;
-    let refreshing = false;
-    let pending = false;
-    let opening = false;
+    const markers = new Set();
 
-    function count(value) {
-        badge.hidden = !value;
-        badge.textContent = String(value);
-        bell.setAttribute('aria-label', value ? `Notifications, ${value} unread` : 'Notifications');
+    function refresh() {
+        window.htmx.trigger(drawer.hidden ? badge : panel, 'notifications-refresh');
     }
 
-    function entry(item) {
-        const {resource, level, message} = item.feedback;
-        const linked = resource && item.title !== null;
-        const row = document.createElement('li');
-        row.dataset.id = item.id;
-        const content = document.createElement(linked ? 'a' : 'article');
-        content.className = 'history-entry ui-feedback-' + level;
-        if (linked) content.href = `/${resource.kind}s/${resource.id}/`;
-        if (item.unread || markers.has(item.id)) {
-            const marker = document.createElement('span');
-            marker.className = 'history-marker';
-            marker.textContent = 'New';
-            content.append(marker);
+    panel.addEventListener('htmx:afterSwap', () => {
+        const list = document.getElementById('notification-history');
+        if (drawer.hidden || !list) return;
+        // Acknowledging the opening snapshot must not erase its markers on a live refresh.
+        for (const row of list.children) {
+            const marker = row.querySelector('.history-marker');
+            if (list.hasAttribute('data-opening') && !marker.hidden) markers.add(row.dataset.id);
+            if (markers.has(row.dataset.id)) marker.hidden = false;
+            const time = row.querySelector('time');
+            time.textContent = formatDate.format(new Date(time.dateTime));
         }
-        if (resource) {
-            const title = document.createElement('strong');
-            const type = resource.kind === 'podcast' ? 'Podcast' : 'Episode';
-            title.textContent = item.title ?? `${type} #${resource.id} <deleted>`;
-            title.title = title.textContent;
-            content.append(title);
-        }
-        const text = document.createElement('span');
-        text.textContent = message;
-        content.append(text);
-        const date = new Date(item.updated_at * 1000);
-        const time = document.createElement('time');
-        time.dateTime = date.toISOString();
-        time.textContent = formatDate.format(date);
-        content.append(time);
-        row.append(content);
-        return row;
-    }
+    });
 
-    function render(items) {
-        const focused = document.activeElement?.closest?.('#notification-history li')?.dataset.id;
-        list.replaceChildren(...items.map(entry));
-        status.textContent = items.length ? '' : 'No notifications in the last 7 days.';
-        status.hidden = Boolean(items.length);
-        if (focused) {
-            const row = [...list.children].find(node => node.dataset.id === focused);
-            (row?.querySelector('a') || list.parentElement).focus({preventScroll: true});
+    drawer.addEventListener('htmx:afterRequest', event => {
+        if (event.detail.failed && !drawer.hidden) {
+            panel.textContent = 'Unable to load notifications. Reopen to try again.';
         }
-    }
-
-    // Serialize the opening snapshot and all subsequent SSE invalidations.
-    async function refresh() {
-        if (refreshing) {
-            pending = true;
-            return;
-        }
-        refreshing = true;
-        const session = markers;
-        const acknowledge = opening;
-        opening = false;
-        try {
-            if (!session) {
-                const value = await request(endpoint + 'count/');
-                if (!markers) count(value);
-                return;
-            }
-            const items = acknowledge
-                ? await request(endpoint + 'open/', {method: 'POST'})
-                : await request(endpoint);
-            if (session !== markers) return;
-            const unread = items.filter(item => item.unread);
-            if (acknowledge) unread.forEach(item => session.add(item.id));
-            count(acknowledge ? 0 : unread.length);
-            render(items);
-        } catch {
-            if (session && session === markers) {
-                status.hidden = false;
-                status.textContent = 'Unable to load notifications. Reopen to try again.';
-            }
-        } finally {
-            refreshing = false;
-            if (pending) {
-                pending = false;
-                refresh();
-            }
-        }
-    }
+    });
 
     window.PodcastNotifications = {
         refresh,
         open() {
-            list.replaceChildren();
-            list.parentElement.scrollTop = 0;
-            status.hidden = false;
-            status.textContent = 'Loading notifications…';
-            markers = new Set();
-            opening = true;
-            refresh();
+            markers.clear();
+            panel.scrollTop = 0;
+            panel.textContent = 'Loading notifications…';
+            window.htmx.trigger(drawer, 'notifications-open');
         },
         close() {
-            markers = null;
-            opening = false;
+            markers.clear();
             refresh();
         },
         async record(message, level, resource = null) {
             try {
-                await request(endpoint, {
+                // A navigation can follow immediately after creating or deleting an item.
+                await request('/web-api/notifications/', {
                     method: 'POST', keepalive: true,
                     data: {message: message.slice(0, 4096), level, resource},
                 });
@@ -131,5 +59,4 @@
             }
         },
     };
-    refresh();
 })();

@@ -25,6 +25,15 @@ scanner exceptions and other persistent configuration outside the lockfile.
 - Domain models live in `src/modules/db/models/`, configuration in
   `src/settings/`, and frontend code in `src/static/` and `src/templates/`.
 
+## Dynamic pages
+
+- Prefer HTMX for dynamic page behavior. Render HTML fragments in Jinja
+  and use HTMX triggers, targets and swaps for forms, lists, counters and
+  updates prompted by server events.
+- Keep JavaScript focused on browser-only interactions, local state and
+  integrations that HTMX cannot handle directly. Avoid rebuilding server
+  markup from JSON or sending the same request through two handlers.
+
 ## Imports and dependency direction
 
 Imports must be declared at module level. Do not place imports inside functions,
