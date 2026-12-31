@@ -11,9 +11,9 @@
     <link rel="icon" type="image/png" href="/static/img/favicon.ico">
     <script src="/static/js/tailwind.3.4.17.js"></script>
     <script src="/static/js/htmx.2.0.8.min.js" defer></script>
-    <link rel="stylesheet" href="/static/css/podcast-app.css?v=27">
+    <link rel="stylesheet" href="/static/css/podcast-app.css?v=28">
     <script src="/static/js/http.js?v=3" defer></script>
-    <script src="/static/js/notifications.js?v=1" defer></script>
+    <script src="/static/js/notifications.js?v=2" defer></script>
     <script src="/static/js/app.js?v=25" defer></script>
     {% endblock %}
 </head>
@@ -121,9 +121,11 @@
                     {% if user.is_authenticated %}
                     <button id="notification-bell" type="button" data-action="open-notifications"
                             class="app-notifications-button relative p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition"
-                            aria-label="Notifications" aria-haspopup="dialog" aria-controls="notification-drawer">
+                            aria-haspopup="dialog" aria-controls="notification-drawer">
                         {{ icon_bell() }}
-                        <span id="notification-count" class="notification-count" hidden></span>
+                        <span class="sr-only">Notifications</span>
+                        <span id="notification-badge" hx-get="/notifications/count/"
+                              hx-trigger="load, notifications-refresh" hx-sync="#notification-drawer:queue last"></span>
                     </button>
                     {% endif %}
 
@@ -213,6 +215,8 @@
     </dialog>
     {% if user.is_authenticated %}
     <div id="notification-drawer" data-modal data-drawer hidden role="dialog" aria-modal="true"
+         hx-post="/notifications/open/" hx-trigger="notifications-open" hx-target="#notification-panel"
+         hx-headers='{"X-Requested-With":"XMLHttpRequest"}' hx-sync="this:replace"
          aria-labelledby="notification-title" tabindex="-1" class="ui-drawer-overlay fixed inset-0 bg-black/50 z-50 hidden">
         <div class="ui-drawer ui-drawer-layout bg-slate-800 border-l border-slate-700 shadow-xl">
             <div class="flex items-center justify-between p-6 border-b border-slate-700">
@@ -221,9 +225,9 @@
                     {{ icon_close() }}
                 </button>
             </div>
-            <div class="ui-drawer-content p-4" tabindex="0">
-                <p id="notification-status" role="status" class="text-center text-slate-300 py-6"></p>
-                <ol id="notification-history" class="space-y-3"></ol>
+            <div id="notification-panel" class="ui-drawer-content p-4" tabindex="0"
+                 hx-get="/notifications/" hx-trigger="notifications-refresh"
+                 hx-sync="#notification-drawer:queue last">
             </div>
         </div>
     </div>

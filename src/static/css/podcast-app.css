@@ -101,8 +101,9 @@ button:disabled { cursor: wait; opacity: .55; }
 #notification-drawer:not([hidden]) ~ #notification-stack { visibility: hidden; }
 .history-entry {
     display: block; padding: .875rem 1rem; border: 1px solid; border-radius: .625rem;
-    font-size: .875rem; overflow-wrap: anywhere; white-space: pre-line;
+    font-size: .875rem; overflow-wrap: anywhere;
 }
+.history-message { white-space: pre-line; }
 a.history-entry:hover, a.history-entry:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .history-entry strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .history-entry time { display: block; font-size: .75rem; margin-top: .5rem; }

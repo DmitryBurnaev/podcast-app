@@ -1,0 +1,25 @@
+<span id="notification-badge" hx-swap-oob="innerHTML">{% include "snippets/notification_count.html" %}</span>
+{% if items %}
+<ol id="notification-history" class="space-y-3"{% if opening %} data-opening{% endif %}>
+    {% for item in items %}
+        {% set feedback = item.feedback %}
+        {% set resource = feedback.resource %}
+        {% set linked = resource and item.title is not none %}
+        {% set tag = 'a' if linked else 'article' %}
+        <li data-id="{{ item.id }}">
+            <{{ tag }} class="history-entry ui-feedback-{{ feedback.level }}"
+                {% if linked %}id="notification-{{ item.id }}" href="/{{ resource.kind }}s/{{ resource.id }}/"{% endif %}>
+                <span class="history-marker"{% if not item.unread %} hidden{% endif %}>New</span>
+                {% if resource %}
+                    {% set title = item.title if linked else resource.kind|capitalize ~ ' #' ~ resource.id ~ ' <deleted>' %}
+                    <strong title="{{ title|e }}">{{ title|e }}</strong>
+                {% endif %}
+                <span class="history-message">{{ feedback.message|e }}</span>
+                <time datetime="{{ timestamps[item.id] }}">{{ timestamps[item.id] }}</time>
+            </{{ tag }}>
+        </li>
+    {% endfor %}
+</ol>
+{% else %}
+<p role="status" class="text-center text-slate-300 py-6">No notifications in the last 7 days.</p>
+{% endif %}

@@ -89,6 +89,7 @@ def http_redirect_handler(request: Request, exc: AuthenticationError) -> Respons
     """Return API auth failures as JSON and redirect only HTML requests to login."""
     if (
         request.url.path.startswith(("/api/", "/web-api/"))
+        or request.headers.get("HX-Request") == "true"
         or request.query_params.get("fragment") == "1"
     ):
         return api_error_response(

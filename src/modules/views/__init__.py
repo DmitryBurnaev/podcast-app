@@ -11,6 +11,7 @@ from .system import AboutController
 from .auth import AuthLoginController, AuthLogoutController
 from .users import ProfileController
 from .progress import ProgressEventsController
+from .notifications import NotificationFragmentsController
 
 from .base import BaseViewController
 
@@ -20,6 +21,7 @@ VIEW_CONTROLLERS: tuple[type[BaseViewController], ...] = (
     EpisodesController,
     EpisodeCreateFragmentController,
     ProgressEventsController,
+    NotificationFragmentsController,
     EpisodeCoverController,
     EpisodeDetailsController,
     PodcastsController,
