@@ -45,13 +45,9 @@ class NotificationFragmentsController(BaseViewController):
         return Template(
             template_name="snippets/notification_history.html",
             context={
-                "items": items,
+                "items": [(item, datetime.fromtimestamp(item.updated_at, UTC)) for item in items],
                 "count": 0 if acknowledge else sum(item.unread for item in items),
                 "opening": acknowledge,
-                "timestamps": {
-                    item.id: datetime.fromtimestamp(item.updated_at, UTC).isoformat()
-                    for item in items
-                },
             },
             headers={"Cache-Control": "no-store"},
         )

@@ -1,7 +1,8 @@
+{% from "snippets/icons.html" import icon_calendar, icon_clock %}
 <span id="notification-badge" hx-swap-oob="innerHTML">{% include "snippets/notification_count.html" %}</span>
 {% if items %}
 <ol id="notification-history" class="space-y-3"{% if opening %} data-opening{% endif %}>
-    {% for item in items %}
+    {% for item, timestamp in items %}
         {% set feedback = item.feedback %}
         {% set resource = feedback.resource %}
         {% set linked = resource and item.title is not none %}
@@ -17,7 +18,17 @@
                     <strong class="block truncate text-lg font-semibold text-white" title="{{ title|e }}">{{ title|e }}</strong>
                 {% endif %}
                 <span class="history-message block text-sm {% if resource %}text-slate-400{% else %}font-semibold text-white{% endif %}">{{ feedback.message|e }}</span>
-                <time class="block mt-2 text-xs text-slate-400" datetime="{{ timestamps[item.id] }}">{{ timestamps[item.id] }}</time>
+                <time class="flex flex-wrap items-center gap-3 mt-2 text-xs text-slate-400"
+                      datetime="{{ timestamp.isoformat() }}">
+                    <span class="flex items-center gap-1">
+                        {{ icon_calendar() }}
+                        <span data-date>{{ timestamp.strftime('%b %d, %Y') }}</span>
+                    </span>
+                    <span class="flex items-center gap-1">
+                        {{ icon_clock() }}
+                        <span data-time>{{ timestamp.strftime('%H:%M') }}</span>
+                    </span>
+                </time>
             </{{ tag }}>
         </li>
     {% endfor %}
