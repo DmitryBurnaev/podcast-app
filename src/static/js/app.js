@@ -439,9 +439,8 @@
         notification.append(close);
         stack.append(notification);
         notifications.set(box, notification);
-        // Persist operation outcomes. Transient request spinners are replaced by the
-        // result, and task pop-ups (including polling fallbacks) already live in Redis.
-        if (kind !== 'pending' && source !== 'task' && source !== 'task-fallback') {
+        // Poll retries are transient. Task outcomes are already recorded by the worker.
+        if (source === 'operation' && kind !== 'pending') {
             history?.record(text, kind, resource || feedbackResource(scope));
         }
         if (kind !== 'pending' || source !== 'task') {
