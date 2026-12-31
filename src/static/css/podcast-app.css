@@ -99,17 +99,18 @@ button:disabled { cursor: wait; opacity: .55; }
     font-weight: 700;
 }
 #notification-drawer:not([hidden]) ~ #notification-stack { visibility: hidden; }
-.history-entry {
-    display: block; padding: .875rem 1rem; border: 1px solid; border-radius: .625rem;
-    font-size: .875rem; overflow-wrap: anywhere;
+.history-entry { position: relative; overflow-wrap: anywhere; }
+.history-entry::before {
+    content: ""; position: absolute; inset: 0 auto 0 0; width: .25rem;
+    background: #38bdf8;
 }
+.history-entry[data-level="error"]::before { background: #ef4444; }
+.history-entry[data-level="warning"]::before { background: #f59e0b; }
 .history-message { white-space: pre-line; }
-a.history-entry:hover, a.history-entry:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.history-entry strong { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.history-entry time { display: block; font-size: .75rem; margin-top: .5rem; }
+a.history-entry:focus-visible { outline: 2px solid #a78bfa; outline-offset: 2px; }
 .history-marker {
-    float: right; margin-left: .5rem; border-radius: .25rem; padding: .125rem .375rem;
-    background: rgb(0 0 0 / .25); font-size: .6875rem; font-weight: 700;
+    float: right; margin-left: .5rem; border-radius: .375rem; padding: .125rem .4rem;
+    color: #ddd6fe; background: #4c1d95; font-size: .6875rem; font-weight: 600;
 }
 .ui-feedback-link { color: inherit; text-decoration: underline; font-weight: 600; }
 .ui-spinner {

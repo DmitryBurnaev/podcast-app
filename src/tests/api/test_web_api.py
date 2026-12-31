@@ -140,6 +140,8 @@ class TestNotificationHistory:
         assert db_podcast.name in snapshot.text
         assert "&lt;b&gt;Oops&lt;/b&gt;" in snapshot.text
         assert snapshot.text.count("<article") == 1
+        assert 'data-level="success"' in snapshot.text
+        assert 'data-level="error"' in snapshot.text
         assert 'hx-swap-oob="innerHTML"' in snapshot.text
         assert await unread_ids(db_user.id)
         denied = client.post(url + "open/", headers={"Origin": "https://other.example"})
