@@ -32,20 +32,29 @@ class TestTaskNotifications:
         assert not await notifications.unread_ids(1)
 
     @pytest.mark.parametrize("terminal", ["success", "error", "cancelled"])
-    async def test_only_terminal_status_reopens_read_task(
+    async def test_only_terminal_status_enters_history_and_unread_count(
         self, mocked_redis: FakeRedis, terminal: str
     ) -> None:
         task = notifications.new_notification(1, "cover", 42, "job")
         await notifications.store_notification(task)
-        assert await notifications.unread_ids(1) == {task.id}
-        await notifications.mark_read(1, task.updated_at)
+        assert await notifications.stored_notifications(1, tasks_only=True) == [task]
+        assert not await notifications.stored_notifications(1)
+        assert await notifications.unread_count(1) == 0
         task.status = "running"
         await notifications.store_notification(task)
+        assert await notifications.stored_notifications(1, tasks_only=True) == [task]
+        assert not await notifications.stored_notifications(1)
         assert not await notifications.unread_ids(1)
         await notifications.store_notification(task.model_copy(update={"status": terminal}))
         await notifications.mark_read(1, task.updated_at)
         assert await notifications.unread_ids(1) == {task.id}
         assert [item.id for item in await notifications.stored_notifications(1)] == [task.id]
+        assert await notifications.unread_count(1) == 1
+
+    async def test_pending_browser_feedback_is_transient(self, mocked_redis: FakeRedis) -> None:
+        await notifications.store_feedback(1, OperationFeedback(message="Saving", level="pending"))
+        assert not await notifications.stored_notifications(1)
+        assert await notifications.unread_count(1) == 0
 
     async def test_clear_is_scoped_and_leaves_job_tracking_intact(
         self, mocked_redis: FakeRedis

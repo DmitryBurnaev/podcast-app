@@ -176,17 +176,20 @@ class TestNotificationHistory:
         private_episode = await add_episode(functional_session, foreign, db_podcast)
         task = new_notification(db_user.id, "rss", db_podcast.id, "job")
         await store_notification(task)
-        await store_notification(new_notification(foreign.id, "rss", db_podcast.id, "other"))
+        other = new_notification(foreign.id, "rss", db_podcast.id, "other")
+        await store_notification(other.model_copy(update={"status": "success"}))
         client = browser_session.client
         url = "/web-api/notifications/"
-        opened = client.post(url + "open/").json()
-        assert len(opened) == 1
-        assert opened[0]["title"] == db_podcast.name
-        assert opened[0]["feedback"]["level"] == "pending"
+        assert client.post(url + "open/").json() == []
+        assert client.get(url + "count/").json() == 0
         await store_notification(task.model_copy(update={"status": "error"}))
-        await store_notification(new_notification(db_user.id, "rss", db_podcast.id, "retry"))
+        retry = new_notification(db_user.id, "rss", db_podcast.id, "retry")
+        await store_notification(retry)
+        assert client.get(url + "count/").json() == 1
+        assert client.get(url).json()[0]["title"] == db_podcast.name
+        await store_notification(retry.model_copy(update={"status": "success"}))
         items = client.get(url).json()
-        assert [item["feedback"]["level"] for item in items] == ["pending", "error"]
+        assert [item["feedback"]["level"] for item in items] == ["success", "error"]
         assert all(item["unread"] for item in items)
         assert items[1]["id"] == task.id
         assert (
