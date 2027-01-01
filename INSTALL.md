@@ -132,9 +132,10 @@ reachable by clients. Configure bucket CORS for your HTTPS site when required
 by the browser's media access.
 
 The kit's `.version` supplies `DOCKER_IMAGE` (the complete versioned GHCR reference)
-and `APP_VERSION` (the application version). Management scripts pass `.env` and
-then `.version` to Compose and clear exported image and version variables, so
-the release controls both values.
+and `APP_VERSION` (the application version). The service management scripts
+pass `.env` and then `.version` to Compose and clear exported image and version
+variables. `bin/deploy` reads `.version` from its current working directory for
+the image pull, so run it from `/opt/podcast-app`.
 
 ### 4. Configure image access and systemd
 
@@ -207,7 +208,7 @@ user; configure SMTP if your onboarding uses invitation email.
 
 ## Service management
 
-The scripts work from any working directory:
+The service management commands work from any working directory:
 
 ```sh
 /opt/podcast-app/bin/service status
@@ -238,7 +239,8 @@ Before upgrading, back up PostgreSQL and preserve `.env` and the previous
 `.version`. Extract the new kit into `/opt/podcast-app` as the service account;
 it replaces `.version`, scripts, and examples but contains no `.env`. Reinstall
 the systemd unit and run `daemon-reload` if the unit changed. Then run
-`bin/deploy`. An image-pull failure leaves the running release untouched.
+`bin/deploy` from `/opt/podcast-app`. An image-pull failure leaves the running
+release untouched.
 
 When upgrading from Python probes, install the matching kit and image together.
 Restarting an old container retains its original healthcheck. After deployment,
@@ -254,10 +256,12 @@ Verify that each container uses the release image and the shell probe with
 `/healthz` and `RQ_HEARTBEAT_FILE`. Remove any local Compose override that still
 sets a Python healthcheck and redeploy.
 
-The scripts never prune host images, delete volumes, or remove the external
-network. Restore the previous image/version and deploy again for an application
-rollback only when its database schema is compatible; a database backup is
-needed to reverse incompatible migrations.
+After restarting the service, `bin/deploy` runs `docker image prune -a`. This
+removes unused images on the Docker host, including images from other projects
+and locally cached rollback images. The scripts do not delete volumes or remove
+the external network. Restore the previous image/version and deploy again for
+an application rollback only when its database schema is compatible; a database
+backup is needed to reverse incompatible migrations.
 
 ## Automatic deployment
 
