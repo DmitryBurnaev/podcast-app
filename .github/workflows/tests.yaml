@@ -59,6 +59,11 @@ jobs:
           for image in "$DOCKER_IMAGE" "$TEST_DOCKER_IMAGE"; do
             test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = "$APP_PLATFORM"
           done
+          probe=$(docker image inspect --format '{{json .Config.Healthcheck.Test}}' "$DOCKER_IMAGE")
+          if [[ "$probe" == *python* || "$probe" != */healthz* || "$probe" != *RQ_HEARTBEAT_FILE* ]]; then
+            echo "::error::Expected lightweight web and worker probes in the service image"
+            exit 1
+          fi
           docker run --rm --platform "$APP_PLATFORM" --entrypoint ffmpeg "$DOCKER_IMAGE" -version
           docker run --rm --platform "$APP_PLATFORM" --entrypoint ffprobe "$DOCKER_IMAGE" -version
       - name: Lint
@@ -69,11 +74,13 @@ jobs:
         run: docker compose run --rm --no-deps --pull never test
       - name: Verify service startup, migrations, worker readiness, and media codecs
         run: |
-          docker compose --profile service up --detach --no-build --wait --wait-timeout 240 web background
-          docker compose exec -T web python -m src.healthcheck web
-          docker compose exec -T background python -m src.healthcheck background
-          docker compose exec -T background ffmpeg -v error -f lavfi -i sine=frequency=440 -t 0.1 /tmp/ci-smoke.mp3
-          docker compose exec -T background ffprobe -v error -show_entries format=duration /tmp/ci-smoke.mp3
+          # Exercise the deployment kit's health check against the CI project.
+          source etc/bin/common
+          compose() { docker compose --profile service "$@"; }
+          compose up --detach --no-build --wait --wait-timeout 240 web background
+          check_health
+          compose exec -T background ffmpeg -v error -f lavfi -i sine=frequency=440 -t 0.1 /tmp/ci-smoke.mp3
+          compose exec -T background ffprobe -v error -show_entries format=duration /tmp/ci-smoke.mp3
       - name: Diagnostics
         if: failure()
         run: docker compose --profile test --profile service logs --no-color --tail 100

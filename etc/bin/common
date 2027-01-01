@@ -27,8 +27,21 @@ check_configuration() {
 }
 
 check_health() {
-    compose exec -T web python -m src.healthcheck web
-    compose exec -T background python -m src.healthcheck background
+    local service containers name state health
+    for service in web background; do
+        # Include stopped replicas so one healthy worker cannot hide another's failure.
+        containers=$(compose ps --all --format '{{.Name}} {{.State}} {{.Health}}' "$service") || return 1
+        if [[ -z "$containers" ]]; then
+            echo "No containers found for $service" >&2
+            return 1
+        fi
+        while read -r name state health; do
+            if [[ "$state" != running || "$health" != healthy ]]; then
+                echo "$name is $state (health: ${health:-unknown})" >&2
+                return 1
+            fi
+        done <<< "$containers"
+    done
 }
 
 systemctl_app() {
