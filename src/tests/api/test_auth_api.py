@@ -3,6 +3,7 @@
 from collections.abc import Generator
 
 import pytest
+from pydantic import SecretStr
 from litestar.middleware import AuthenticationResult
 from litestar.testing import TestClient
 from sqlalchemy import select
@@ -33,6 +34,7 @@ def auth_api_client(
 ) -> Generator[tuple[TestClient[PodcastApp], FakeMailer, FakeLifecycle], None, None]:
     """Return an app using isolated PostgreSQL and its class-based external fakes."""
     settings = _make_settings(api_debug_mode=True)
+    settings.monitoring_secret = SecretStr("monitoring-test-secret")
     settings.flags.send_invites = True
     db_user.is_superuser = True
 
@@ -274,7 +276,9 @@ class TestAuthInviteSystemAPI:
     ) -> None:
         client, mailer, lifecycle = auth_api_client
         invite = client.post("/api/auth/invites/", json={"email": "invited@podcast.dev"})
-        health = client.get("/api/system/health/")
+        health = client.get(
+            "/api/system/health/", headers={"X-Monitoring-Secret": "monitoring-test-secret"}
+        )
         info = client.get("/api/system/info/")
 
         assert invite.status_code == 201, invite.text
@@ -295,9 +299,11 @@ class TestAuthInviteSystemAPI:
 
         monkeypatch.setattr("src.modules.api.misc.check_redis_connection", fail_redis_check)
 
-        response = client.get("/api/system/health/")
+        response = client.get(
+            "/api/system/health/", headers={"X-Monitoring-Secret": "monitoring-test-secret"}
+        )
 
-        assert response.status_code == 500, response.text
+        assert response.status_code == 503, response.text
 
 
 class TestAuthAccessTokenAPI:
@@ -336,7 +342,7 @@ class TestUnauthenticatedRouteMatrixAPI:
         ("path", "status_code"),
         [
             ("/api/system/info/", 200),
-            ("/api/system/health/", 200),
+            ("/api/system/health/", 401),
             ("/api/schema/", 200),
             ("/static/css/podcast-app.css", 200),
             ("/login", 200),

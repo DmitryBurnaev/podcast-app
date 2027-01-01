@@ -363,6 +363,17 @@ class BaseRepository(Generic[ModelT]):
             raise ValueError(f"{self.__class__.__name__} instance is outside the active scope")
 
 
+class DatabaseHealthRepository(BaseRepository[User]):
+    """Check whether the application's database connection can execute a query."""
+
+    model = User
+    scope_default = SystemScope.ALL
+
+    async def ping(self) -> None:
+        """Execute a minimal query on the configured database session."""
+        await self.session.execute(select(1))
+
+
 class UserRepository(BaseRepository[User]):
     """User's repository."""
 

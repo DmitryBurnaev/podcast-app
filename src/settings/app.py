@@ -96,6 +96,9 @@ class AppSettings(BaseSettings):
         description="Source repository URL used for release links (env: APP_SOURCE_URL)",
     )
     app_hot_reload: bool = False
+    monitoring_secret: SecretStr | None = Field(
+        default=None, description="Secret for the dependency health endpoint"
+    )
     app_dir: Path = APP_DIR
 
     # nested settings:
