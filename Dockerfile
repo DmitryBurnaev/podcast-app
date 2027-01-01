@@ -60,7 +60,7 @@ ENV RQ_HEARTBEAT_FILE=/tmp/podcast-app-rq-heartbeat
 # An idle RQ worker can wait 405 seconds between heartbeats.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
   CMD case "$APP_SERVICE" in \
-    web) exec wget -q -Y off -T 3 -O /dev/null "http://127.0.0.1:${APP_PORT:-8000}/healthz" ;; \
+    web) exec wget -q -Y off -T 3 -O /dev/null "http://127.0.0.1:${APP_PORT:-8000}/api/system/live/" ;; \
     background) test -n "$(find "${RQ_HEARTBEAT_FILE:?}" -maxdepth 0 -type f -mmin -8 -print 2>/dev/null)" ;; \
     *) exit 1 ;; \
   esac

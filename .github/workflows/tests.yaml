@@ -60,7 +60,7 @@ jobs:
             test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = "$APP_PLATFORM"
           done
           probe=$(docker image inspect --format '{{json .Config.Healthcheck.Test}}' "$DOCKER_IMAGE")
-          if [[ "$probe" == *python* || "$probe" != */healthz* || "$probe" != *RQ_HEARTBEAT_FILE* ]]; then
+          if [[ "$probe" == *python* || "$probe" != */api/system/live/* || "$probe" != *RQ_HEARTBEAT_FILE* ]]; then
             echo "::error::Expected lightweight web and worker probes in the service image"
             exit 1
           fi

@@ -1,10 +1,11 @@
 import asyncio
+import hmac
 import logging
 from functools import partial
-from typing import Any, Iterable, cast
+from typing import Any, Iterable, Literal, cast
 
 import yt_dlp
-from litestar import get
+from litestar import Request, Response, get
 from litestar.di import NamedDependency
 from litestar.params import FromQuery
 
@@ -13,6 +14,8 @@ from src.modules.common.constants import AuthSkip
 from src.modules.common.exceptions import InvalidParametersAPIError
 from src.modules.common.types import OwnerScope
 from src.modules.db import User
+from src.modules.db import session as db_session
+from src.modules.db.repositories import DatabaseHealthRepository
 from src.modules.db.services import SASessionUOW
 from src.modules.db.utils import cookie_file_ctx
 from src.modules.schemas.playlist import PlaylistEntryResponse, PlaylistResponse
@@ -29,11 +32,17 @@ from src.settings.app import AppSettings
 logger = logging.getLogger(__name__)
 
 
+async def check_database() -> None:
+    """Check PostgreSQL through the application's configured session factory."""
+    async with db_session.get_session_factory()() as session:
+        await DatabaseHealthRepository(session).ping()
+
+
 class SystemAPIController(BaseApiController):
     tags = ["System"]
     opt = BaseApiController.opt | {AuthSkip.SKIP_AUTH_API: True}
 
-    @get("/healthz", include_in_schema=False)
+    @get("/api/system/live/", include_in_schema=False)
     async def liveness(self) -> dict[str, str]:
         return {"status": "OK"}
 
@@ -43,10 +52,36 @@ class SystemAPIController(BaseApiController):
         return SystemInfo(status="ok", vendors=[settings.app_version])
 
     @get("/api/system/health/")
-    async def system_health(self) -> HealthCheck:
-        """Run lightweight dependency checks and return health status."""
-        await check_redis_connection()
-        return HealthCheck(status="ok", timestamp=utcnow())
+    async def system_health(
+        self, request: Request, settings: NamedDependency[AppSettings]
+    ) -> Response[HealthCheck | dict[str, str]]:
+        """Report dependency health to an authenticated monitoring client."""
+        secret = settings.monitoring_secret
+        provided = request.headers.get("X-Monitoring-Secret", "")
+        if (
+            not secret
+            or not secret.get_secret_value()
+            or not hmac.compare_digest(secret.get_secret_value().encode(), provided.encode())
+        ):
+            return Response(content={"detail": "Unauthorized"}, status_code=401)
+
+        checks: dict[str, Literal["ok", "error"]] = {}
+        for component, probe in (("redis", check_redis_connection), ("postgres", check_database)):
+            try:
+                await asyncio.wait_for(probe(), timeout=3)
+            except Exception:
+                logger.warning("Health check failed for %s", component, exc_info=True)
+                checks[component] = "error"
+            else:
+                checks[component] = "ok"
+
+        healthy = all(result == "ok" for result in checks.values())
+        return Response(
+            content=HealthCheck(
+                status="ok" if healthy else "error", checks=checks, timestamp=utcnow()
+            ),
+            status_code=200 if healthy else 503,
+        )
 
 
 class PlaylistAPIController(BaseApiController):

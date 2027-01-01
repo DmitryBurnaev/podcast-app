@@ -104,6 +104,7 @@ defaults. Set the following values in `/opt/podcast-app/.env` before deploying:
 | `DB_USER`, `DB_NAME`, `DB_PASSWORD` | Existing application role/database and its real password |
 | `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB` | Existing Redis alias, such as `podcast-redis`, internal port `6379`, and the selected app database |
 | `APP_SECRET_KEY` | A unique random secret; use at least 64 ASCII characters |
+| `MONITORING_SECRET` | A separate random secret for `/api/system/health/`; leave empty to disable access |
 | `SENS_DATA_ENCRYPT_KEY` | A unique random key of at least 32 ASCII characters; preserve it across upgrades |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | Initial admin credentials with a unique password |
 | `S3_STORAGE_URL`, `S3_REGION_NAME`, `S3_BUCKET_NAME` | Real endpoint, region, and existing bucket |
@@ -163,7 +164,7 @@ Start the selected release (the deployment script pulls the images first):
 ```sh
 sudo -iu podcast-app-srv /opt/podcast-app/bin/deploy
 sudo -iu podcast-app-srv /opt/podcast-app/bin/service health
-curl --fail http://127.0.0.1:8003/api/system/health/
+curl --fail http://127.0.0.1:8003/api/system/live/
 ```
 
 The unit waits for both services, rather than treating process creation as
@@ -224,14 +225,18 @@ Application logs come from `docker compose logs`. Systemd lifecycle errors are
 also available through `journalctl -u podcast-app.service`.
 
 `bin/service health` reads Docker's latest health status for web and every
-background container. Web probes use `wget` against the local `/healthz` route.
+background container. Web probes use `wget` against the local `/api/system/live/` route.
 Each worker's probe requires a local `RQ_HEARTBEAT_FILE` less than eight minutes
 old, allowing for an idle worker's 405-second heartbeat interval. Docker can mark
 a running container unhealthy without restarting it.
 
 PostgreSQL and Redis are checked at startup. The periodic probes do not check
-these dependencies. To check Redis through the running web app, use
-`/api/system/health/`.
+these dependencies. For authenticated monitoring of both dependencies, configure
+`MONITORING_SECRET` in `.env` and send it in the `X-Monitoring-Secret` header to
+`/api/system/health/` over HTTPS. The endpoint returns HTTP 200 when both checks
+succeed and 503 with individual component statuses when either fails. It returns
+401 for a missing or invalid secret, including when no secret is configured.
+Failed checks log a warning naming the component. Do not put the secret in a URL.
 
 ## Upgrades and rollback
 
@@ -253,7 +258,7 @@ docker compose --env-file .env --env-file .version ps --all -q web background |
 ```
 
 Verify that each container uses the release image and the shell probe with
-`/healthz` and `RQ_HEARTBEAT_FILE`. Remove any local Compose override that still
+`/api/system/live/` and `RQ_HEARTBEAT_FILE`. Remove any local Compose override that still
 sets a Python healthcheck and redeploy.
 
 After restarting the service, `bin/deploy` runs `docker image prune -a`. This
