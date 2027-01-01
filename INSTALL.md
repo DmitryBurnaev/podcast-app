@@ -219,11 +219,18 @@ The scripts work from any working directory:
 /opt/podcast-app/bin/service start
 ```
 
-Application logs come from `docker compose logs`; systemd lifecycle errors are
-also available through `journalctl -u podcast-app.service`. Container restart
-policies handle process exits; `service health` checks current web/database
-readiness and this worker container's live RQ heartbeat. Docker marks a failed
-probe unhealthy; it does not automatically restart an unhealthy running process.
+Application logs come from `docker compose logs`. Systemd lifecycle errors are
+also available through `journalctl -u podcast-app.service`.
+
+`bin/service health` reads Docker's latest health status for web and every
+background container. Web probes use `wget` against the local `/healthz` route.
+Each worker's probe requires a local `RQ_HEARTBEAT_FILE` less than eight minutes
+old, allowing for an idle worker's 405-second heartbeat interval. Docker can mark
+a running container unhealthy without restarting it.
+
+PostgreSQL and Redis are checked at startup. The periodic probes do not check
+these dependencies. To check Redis through the running web app, use
+`/api/system/health/`.
 
 ## Upgrades and rollback
 
@@ -232,6 +239,21 @@ Before upgrading, back up PostgreSQL and preserve `.env` and the previous
 it replaces `.version`, scripts, and examples but contains no `.env`. Reinstall
 the systemd unit and run `daemon-reload` if the unit changed. Then run
 `bin/deploy`. An image-pull failure leaves the running release untouched.
+
+When upgrading from Python probes, install the matching kit and image together.
+Restarting an old container retains its original healthcheck. After deployment,
+check the image and effective probe for each container from `/opt/podcast-app`:
+
+```sh
+bin/service health
+docker compose --env-file .env --env-file .version ps --all -q web background |
+  xargs docker inspect --format '{{.Name}} {{.Config.Image}} {{json .Config.Healthcheck.Test}}'
+```
+
+Verify that each container uses the release image and the shell probe with
+`/healthz` and `RQ_HEARTBEAT_FILE`. Remove any local Compose override that still
+sets a Python healthcheck and redeploy.
+
 The scripts never prune host images, delete volumes, or remove the external
 network. Restore the previous image/version and deploy again for an application
 rollback only when its database schema is compatible; a database backup is

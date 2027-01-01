@@ -24,7 +24,7 @@ case "$command" in
     health)
         systemctl_app is-active --quiet
         check_health
-        echo "Podcast App web and background worker are ready."
+        echo "Podcast App web and background containers are healthy."
         ;;
     *)
         echo "Usage: $0 {start|stop|restart|status|logs|health}"
