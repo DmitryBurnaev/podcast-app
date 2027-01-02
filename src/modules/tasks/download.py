@@ -183,7 +183,9 @@ class DownloadEpisodeTask(RQTask):
                 message="Episode does not contain source URL for downloading",
             )
 
-        async with cookie_file_ctx(self.db_session, cookie_id=episode.cookie_id) as cookie:
+        async with cookie_file_ctx(
+            self.db_session, user_id=episode.owner_id, source_type=episode.source_type
+        ) as cookie:
             try:
                 downloaded_path = await download.download_audio(
                     episode.watch_url,

@@ -7,7 +7,44 @@
 </nav>
 {% endblock %}
 {% block content %}
-<div class="space-y-2">
-  <h3 class="text-white">You are logged in as: <span class="text-slate-300">{{ current_user }}</span></h3>
+<div class="grid grid-cols-1 lg:grid-cols-4 gap-6 mb-6">
+  <aside class="lg:col-span-1 bg-slate-800 rounded-lg border border-slate-700 overflow-hidden">
+    <div class="h-28 bg-gradient-to-br from-slate-700 via-slate-800 to-indigo-950"></div>
+    <div class="px-6 pb-6">
+      <img src="{{ user.avatar }}" alt="" class="w-24 h-24 -mt-12 relative mx-auto rounded-full border-4 border-slate-800 object-cover shadow-lg">
+      <div class="text-center mt-4 mb-6">
+        <h1 id="profile-summary-name" class="text-xl font-bold text-white break-all">{{ current_user }}</h1>
+        <div class="mt-1 flex items-center justify-center gap-2">
+          <p id="profile-summary-email" class="min-w-0 text-sm text-slate-400 break-all">{{ user.email }}</p>
+          <button type="button" data-action="open-detail-edit" aria-label="Edit profile" title="Edit profile" class="inline-flex md:hidden shrink-0 items-center justify-center rounded-lg p-2 text-slate-400 hover:text-white">{{ icon_edit('w-4 h-4') }}</button>
+        </div>
+      </div>
+      <section class="border-t border-slate-700 pt-4" aria-labelledby="cookies-heading">
+        <div class="flex items-center justify-between gap-2"><h2 id="cookies-heading" class="text-lg font-semibold text-white">Cookie files</h2>
+          <button type="button" data-action="open-profile-drawer" hx-get="/profile/editor/?view=cookie" hx-target="#profile-drawer-content" hx-swap="innerHTML" aria-label="Add cookie file" title="Add cookie file" class="text-slate-400 hover:text-white">{{ icon_plus('w-5 h-5') }}</button></div>
+        <div id="profile-cookies" class="mt-2" hx-get="/profile/cookies/" hx-trigger="load" hx-swap="outerHTML" aria-live="polite"></div>
+      </section>
+      <section class="border-t border-slate-700 pt-4 mt-4" aria-labelledby="tokens-heading">
+        <div class="flex items-center justify-between gap-2"><h2 id="tokens-heading" class="text-lg font-semibold text-white">Access tokens</h2>
+          <button type="button" data-action="open-profile-drawer" hx-get="/profile/editor/?view=token" hx-target="#profile-drawer-content" hx-swap="innerHTML" aria-label="Add access token" title="Add access token" class="text-slate-400 hover:text-white">{{ icon_plus('w-5 h-5') }}</button></div>
+        <div id="profile-tokens" class="mt-2" hx-get="/profile/tokens/" hx-trigger="load" hx-swap="outerHTML" aria-live="polite"></div>
+      </section>
+    </div>
+  </aside>
+  <div id="detailEditModal" data-modal data-responsive-edit aria-labelledby="profile-edit-heading" tabindex="-1" class="detail-edit-overlay lg:col-span-3 flex flex-col gap-6 h-full">
+    <div id="profile-editor" class="bg-slate-800 rounded-lg border border-slate-700 p-6 flex flex-col flex-1 min-h-0">
+      <div class="detail-edit-heading"><h2 id="profile-edit-heading" class="text-xl font-semibold text-white mb-5">Edit Profile</h2><button type="button" data-action="close-modal" aria-label="Close" class="detail-edit-close text-slate-400">{{ icon_close() }}</button></div>
+      {% set profile_email = user.email %}{% include "snippets/profile_form.html" %}
+    </div>
+  </div>
+</div>
+<section class="bg-slate-800 rounded-lg border border-slate-700 p-6" aria-labelledby="profile-ips-heading">
+  <h2 id="profile-ips-heading" class="text-xl font-semibold text-white">Access history</h2>
+  <div id="profile-ips" class="mt-4" hx-get="/profile/ips/" hx-trigger="load" hx-swap="outerHTML" aria-live="polite">Loading access history…</div>
+</section>
+{% endblock %}
+{% block modals %}
+<div id="profile-drawer" data-modal data-drawer hidden role="dialog" aria-modal="true" aria-label="Profile action" tabindex="-1" class="ui-drawer-overlay fixed inset-0 bg-black/50 z-50 hidden">
+  <div id="profile-drawer-content" class="ui-drawer bg-slate-800 border-l border-slate-700 shadow-xl"></div>
 </div>
 {% endblock %}

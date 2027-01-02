@@ -1,0 +1,5 @@
+<div id="profile-ips" class="mt-4" hx-headers='{"X-Requested-With":"XMLHttpRequest"}'>
+  <ul id="profile-ip-rows" class="divide-y divide-slate-700">
+    {% if ips %}{% include "snippets/profile_ip_rows.html" %}{% else %}<li class="text-sm text-slate-400">No recorded addresses.</li>{% endif %}
+  </ul>
+</div>

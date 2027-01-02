@@ -80,6 +80,26 @@ class TestDownloadEpisodeTaskRun:
 
 
 class TestDownloadEpisodeTaskSteps:
+    async def test_download_uses_current_cookie_for_episode_owner_and_source(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        episode = _episode_with_audio(source_type=SourceType.YOUTUBE)
+        episode.owner_id = 12
+        episode.cookie_id = None
+        task = DownloadEpisodeTask(db_session=MockSession())
+        cookie_context = Mock(
+            return_value=_AsyncContext(SimpleNamespace(file_path=Path("/tmp/cookie")))
+        )
+        monkeypatch.setattr("src.modules.tasks.download.cookie_file_ctx", cookie_context)
+        download = AsyncMock(return_value=Path("/tmp/audio.mp3"))
+        monkeypatch.setattr("src.modules.tasks.download.download.download_audio", download)
+
+        assert await task._download_episode(episode) == Path("/tmp/audio.mp3")
+        cookie_context.assert_called_once_with(
+            task.db_session, user_id=12, source_type=SourceType.YOUTUBE
+        )
+        assert download.await_args.kwargs["cookie_path"] == Path("/tmp/cookie")
+
     async def test_check_is_needed__already_downloaded__updates_and_skips(self) -> None:
         episode = _episode_with_audio()
         task = DownloadEpisodeTask(db_session=MockSession())

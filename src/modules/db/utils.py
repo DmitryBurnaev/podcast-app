@@ -42,10 +42,7 @@ async def cookie_file_ctx(
     if cookie_id:
         cookie = await cookie_repository.get(cookie_id)
     elif user_id and source_type:
-        cookie_filter: dict[str, str | int] = {"source_type": source_type}
-        cookies = await cookie_repository.all(**cookie_filter)
-        if cookies:
-            cookie = cookies[0]
+        cookie = await cookie_repository.latest_for_source(source_type)
     else:
         cookie = None
 

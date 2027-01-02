@@ -42,6 +42,7 @@ from sqlalchemy.sql.operators import isnot
 from sqlalchemy.sql.roles import ColumnsClauseRole
 
 from src.modules.common.types import OwnerScope, SystemScope
+from src.modules.common.constants import SourceType
 from src.modules.common.exceptions import NotFoundError
 from src.modules.db.models import BaseModel, User, UserSession, File
 from src.modules.db.models.media import MediaType
@@ -453,6 +454,24 @@ class UserIPRepository(BaseRepository[UserIP]):
 
     model = UserIP
     scope_field = "user_id"
+
+    async def history_page(
+        self, limit: int, before: datetime | None = None, before_id: int | None = None
+    ) -> list[UserIP]:
+        """Return addresses ordered by creation time and ID, starting before a cursor."""
+        statement = (
+            self._prepare_statement(filters={})
+            .order_by(UserIP.created_at.desc(), UserIP.id.desc())
+            .limit(limit)
+        )
+        if before is not None and before_id is not None:
+            statement = statement.where(
+                or_(
+                    UserIP.created_at < before,
+                    and_(UserIP.created_at == before, UserIP.id < before_id),
+                )
+            )
+        return list((await self.session.scalars(statement)).all())
 
 
 class PodcastRepository(BaseRepository[Podcast]):
@@ -987,6 +1006,15 @@ class CookieRepository(BaseRepository[Cookie]):
     model = Cookie
     scope_field = "owner_id"
 
+    async def latest_for_source(self, source_type: SourceType) -> Cookie | None:
+        """Return the most recently created cookie for this scope and source."""
+        statement = (
+            self._prepare_statement(filters={"source_type": source_type})
+            .order_by(Cookie.created_at.desc(), Cookie.id.desc())
+            .limit(1)
+        )
+        return await self.session.scalar(statement)
+
 
 class FileRepository(BaseRepository[File]):
     """
@@ -1185,8 +1213,14 @@ class UserAccessTokenRepository(BaseRepository[UserAccessToken]):
 
     async def get_active(self, user_id: int) -> UserAccessToken | None:
         """Get active user access token."""
-        return await self.first(user_id=user_id, is_active=True)
+        statement = self._prepare_statement(filters={"user_id": user_id, "enabled": True}).where(
+            UserAccessToken.expires_in > datetime.now(UTC)
+        )
+        return await self.session.scalar(statement)
 
     async def get_active_by_token(self, token: str) -> UserAccessToken | None:
         """Get active user access token by token."""
-        return await self.first(token=token, is_active=True)
+        statement = self._prepare_statement(filters={"token": token, "enabled": True}).where(
+            UserAccessToken.expires_in > datetime.now(UTC)
+        )
+        return await self.session.scalar(statement)

@@ -1,0 +1,6 @@
+{% from "snippets/icons.html" import icon_trash %}
+{% for ip in ips %}
+<li class="flex items-center justify-between gap-4 py-3"><div class="min-w-0"><code class="text-sm text-slate-300 break-all" title="{{ ip.hashed_address }}">{{ ip.hashed_address[:12] }}…</code><p class="text-xs text-slate-500 mt-1">{{ ip.created_at.strftime('%b %d, %Y, %H:%M') }} UTC{% if ip.registered_by %} · {{ ip.registered_by }}{% endif %}</p></div>
+  <button type="button" class="ml-auto -mr-2 shrink-0 p-2 text-slate-400 hover:text-red-400" aria-label="Remove address from access history" title="Remove address" hx-post="/profile/ips/{{ ip.id }}/delete/" hx-target="closest li" hx-swap="outerHTML" hx-confirm="Remove this address from access history?">{{ icon_trash('w-4 h-4') }}</button></li>
+{% endfor %}
+{% if has_more %}{% set last = ips[-1] %}<li id="profile-ip-more" class="py-3 text-center text-sm text-slate-400" hx-get="/profile/ips/more/?before={{ last.created_at.isoformat()|urlencode }}&amp;before_id={{ last.id }}" hx-trigger="intersect once root:main" hx-swap="outerHTML" role="status">Loading more addresses…</li>{% endif %}

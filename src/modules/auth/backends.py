@@ -20,6 +20,7 @@ from src.modules.auth.tokens import (
 )
 from src.modules.auth.types import AuthenticatedUserResult, ByTokenData, TokenData
 from src.modules.db import SASessionUOW, User
+from src.modules.db.models.users import LENGTH_USER_ACCESS_TOKEN as STORED_USER_TOKEN_LENGTH
 from src.settings.app import AppSettings, get_app_settings
 from src.modules.common.exceptions import (
     AuthCredentialsInvalidError,
@@ -253,7 +254,7 @@ class BaseAuthBackend(abc.ABC):
         :return: ByTokenData instance (stores token-specific info)
         """
         logger.debug("Authenticating via user access token")
-        user_token_repo = UserAccessTokenRepository(session=db_session)
+        user_token_repo = UserAccessTokenRepository(session=db_session, scope=SystemScope.ALL)
         user_access_token = await user_token_repo.get_active_by_token(hash_string(token))
         if not user_access_token:
             raise AuthCredentialsInvalidError("Provided access token is unknown.")
@@ -262,7 +263,9 @@ class BaseAuthBackend(abc.ABC):
 
     @staticmethod
     def _seems_like_user_access_token(token: str) -> bool:
-        return len(token) == LENGTH_USER_ACCESS_TOKEN and len(token.split(".")) == 1
+        return (
+            len(token) in (LENGTH_USER_ACCESS_TOKEN, STORED_USER_TOKEN_LENGTH) and "." not in token
+        )
 
     async def register_user_ip(self, user: User | None = None) -> None:
         """

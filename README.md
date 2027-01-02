@@ -43,6 +43,29 @@ Open [http://localhost:8003](http://localhost:8003). Application data stays unde
 `.data`; the database password must match the role initialized in an existing
 PostgreSQL data directory.
 
+### Source cookies
+
+Some sources require an authenticated session. Export cookies for the source
+as a UTF-8 **Netscape cookies.txt** file, open **My Profile**, and upload the
+file for that source. Uploading another file replaces the current one. Existing
+episodes use the current file when downloaded. A file linked to an episode
+cannot be deleted until the linked episodes are removed.
+
+To prepare the file, sign in to the source in a browser and use a trusted
+cookie-export tool that supports the Netscape cookies.txt format. Export only
+the source's cookies to a text file; a browser cookie database or JSON export
+is not the required format. In the profile, select the file under the matching
+source and choose **Upload**.
+
+For YouTube, follow yt-dlp's [cookie export instructions](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies):
+use a separate private browser session, sign in, close the YouTube tab, export
+the cookies in Netscape format, and close that private session. YouTube rotates
+cookies, so repeat the export if the session expires. See the [yt-dlp FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp)
+for more about exporting cookies.
+
+Cookie files contain account session credentials. Keep them private, export only
+the cookies needed for the source, and do not commit them to the repository.
+
 ### Secret setup
 
 `make secrets` fills empty or missing `APP_SECRET_KEY`, `SENS_DATA_ENCRYPT_KEY`,

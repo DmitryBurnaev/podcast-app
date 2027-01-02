@@ -1,0 +1,18 @@
+{% from "snippets/icons.html" import icon_trash %}
+<div id="profile-cookies" class="mt-2" {% if refresh_cookies|default(false) %}hx-swap-oob="true"{% endif %} hx-headers='{"X-Requested-With":"XMLHttpRequest"}'>
+  {% if error and not refresh_cookies|default(false) %}<p role="alert" class="text-sm text-red-400">{{ error }}</p>{% endif %}
+  {% if message and not refresh_cookies|default(false) %}<p role="status" class="text-sm text-green-400">{{ message }}</p>{% endif %}
+  <ul class="divide-y divide-slate-700">
+    {% for source, label in [('YOUTUBE', 'YouTube'), ('YANDEX', 'Yandex')] %}
+    {% set cookie = cookies.get(source) %}
+    {% if cookie %}
+    <li class="flex items-center justify-between gap-2 py-2">
+      <button type="button" data-action="open-profile-drawer" class="min-w-0 text-left hover:text-white" hx-get="/profile/editor/?view=cookie&amp;source={{ source }}" hx-target="#profile-drawer-content" hx-swap="innerHTML" aria-label="Replace {{ label }} cookies">
+        <span class="block text-sm text-slate-200">{{ label }}</span><span class="block text-xs text-slate-400">{{ cookie.updated_at.strftime('%b %d, %Y') }}</span>
+      </button>
+      <button type="button" class="ml-auto -mr-2 shrink-0 p-2 text-slate-400 hover:text-red-400" aria-label="Delete {{ label }} cookies" title="Delete {{ label }} cookies" hx-post="/profile/cookies/{{ source }}/delete/" hx-target="#profile-cookies" hx-swap="outerHTML" hx-confirm="Delete the cookie file for {{ label }}?">{{ icon_trash('w-4 h-4') }}</button>
+    </li>
+    {% endif %}
+    {% endfor %}
+  </ul>
+</div>

@@ -596,6 +596,7 @@
         confirmation = null;
         document.body.style.overflow = '';
         modal.querySelector('form')?.reset();
+        if (modal.id === 'profile-drawer') modal.querySelector('#profile-drawer-content')?.replaceChildren();
         feedback(modal, '');
         if (modal.dataset.responsiveEdit !== undefined) {
             modal.hidden = false;
@@ -924,6 +925,10 @@
                 break;
             case 'open-detail-edit':
                 openModal('detailEditModal', button);
+                break;
+            case 'open-profile-drawer':
+                byId('profile-drawer-content')?.replaceChildren();
+                openModal('profile-drawer', button);
                 break;
             case 'dismiss-notification':
                 rememberDismissedTask(button.closest('[data-notification]'));

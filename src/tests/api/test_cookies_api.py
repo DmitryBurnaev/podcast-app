@@ -1,7 +1,12 @@
 """Functional PostgreSQL coverage for episode, media and cookie API workflows."""
 
 from collections.abc import Generator
+from pathlib import Path
+from datetime import UTC, datetime, timedelta
+from html import unescape
+import re
 from typing import NamedTuple
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from litestar.middleware import AuthenticationResult
@@ -14,9 +19,13 @@ from src.main import PodcastApp, make_app
 from src.modules.db.models import Episode, File, Podcast, User
 from src.modules.db.models.media import MediaType
 from src.modules.db.models.podcasts import EpisodeStatus
+from src.modules.db.models.users import UserAccessToken, UserIP
 from src.modules.db.models.podcasts import Cookie
+from src.modules.db.utils import cookie_file_ctx
 from src.modules.services.progress_events import ProgressStatusChanged, owner_progress_channel
+from src.modules.services.encryption import SensitiveData
 from src.modules.utils.common import SourceMediaInfo
+from src.modules.utils.common import utcnow
 from src.settings.db import get_redis_settings
 from src.tests.conftest import _make_settings
 from src.tests.fakes import (
@@ -36,6 +45,28 @@ class AudioMetadata(NamedTuple):
     duration: int
     title: str | None = None
     artist: str | None = None
+
+
+@pytest.fixture
+def profile_client(
+    db_user: User,
+    mocked_app_lifecycle: FakeLifecycle,
+    mocked_rq_queue: FakeTaskQueue,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Generator[TestClient[PodcastApp], None, None]:
+    """Use a signed-in browser against the functional database."""
+
+    async def authenticate_as_db_user(_: object, __: object) -> AuthenticationResult:
+        return AuthenticationResult(user=db_user, auth=None)
+
+    monkeypatch.setattr(
+        "src.modules.auth.middlewares.WebAuthMiddleware.authenticate_request",
+        authenticate_as_db_user,
+    )
+    with TestClient(
+        app=make_app(settings=_make_settings(api_debug_mode=True)), raise_server_exceptions=False
+    ) as client:
+        yield client
 
 
 @pytest.fixture
@@ -728,6 +759,340 @@ class TestCookieLifecycleAPI:
             code="NOT_FOUND",
             details=f"Cookie with id {foreign_cookie.id} not found",
         )
+
+
+class TestProfileCookieManagement:
+    async def test_upload_without_encryption_key_shows_error_without_saving(
+        self,
+        profile_client: TestClient[PodcastApp],
+        functional_session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        settings = _make_settings(api_debug_mode=True).model_copy(
+            update={"sens_data_encrypt_key": None}
+        )
+        monkeypatch.setattr("src.modules.services.encryption.get_app_settings", lambda: settings)
+        response = profile_client.post(
+            "/profile/cookies/",
+            headers={"X-Requested-With": "XMLHttpRequest", "Sec-Fetch-Site": "same-origin"},
+            data={"source_type": "YANDEX"},
+            files={"file": ("cookies.txt", b"fake-cookie-data", "text/plain")},
+        )
+
+        assert response.status_code == 200
+        assert "Cookie storage is not configured" in response.text
+        assert 'value="YANDEX" selected' in response.text
+        assert "fake-cookie-data" not in response.text
+        assert not list((await functional_session.scalars(select(Cookie))).all())
+
+    async def test_upload_with_encryption_key_stores_encrypted_content(
+        self,
+        profile_client: TestClient[PodcastApp],
+        functional_session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        settings = _make_settings(api_debug_mode=True).model_copy(
+            update={"sens_data_encrypt_key": "test-key-only-" * 4}
+        )
+        monkeypatch.setattr("src.modules.services.encryption.get_app_settings", lambda: settings)
+        response = profile_client.post(
+            "/profile/cookies/",
+            headers={"X-Requested-With": "XMLHttpRequest", "Sec-Fetch-Site": "same-origin"},
+            data={"source_type": "YOUTUBE"},
+            files={"file": ("cookies.txt", b"fake-cookie-data", "text/plain")},
+        )
+
+        assert response.status_code == 200 and "Cookie file saved" in response.text
+        cookie = await functional_session.scalar(select(Cookie))
+        assert cookie is not None and cookie.data != "fake-cookie-data"
+        assert SensitiveData().decrypt(cookie.data) == "fake-cookie-data"
+
+    async def test_cookie_selection_uses_latest_owned_source(
+        self, functional_session: AsyncSession, db_user: User, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        other = User(email="selection-other@podcast.dev", password="hashed", is_active=True)
+        functional_session.add(other)
+        await functional_session.flush()
+        old = Cookie(source_type=SourceType.YOUTUBE, data="old", owner_id=db_user.id)
+        functional_session.add(old)
+        await functional_session.flush()
+        latest = Cookie(source_type=SourceType.YOUTUBE, data="new", owner_id=db_user.id)
+        foreign = Cookie(source_type=SourceType.YOUTUBE, data="foreign", owner_id=other.id)
+        functional_session.add_all((latest, foreign))
+        await functional_session.commit()
+        monkeypatch.setattr(Cookie, "as_file", AsyncMock(return_value=Path("/tmp/test-cookie")))
+        monkeypatch.setattr("src.modules.db.utils.processing_utils.delete_file", Mock())
+
+        async with cookie_file_ctx(functional_session, db_user.id, SourceType.YOUTUBE) as cookie:
+            assert cookie is not None and cookie.id == latest.id
+
+    async def test_upload_replace_and_delete_are_scoped_to_user(
+        self,
+        profile_client: TestClient[PodcastApp],
+        db_user: User,
+        functional_session: AsyncSession,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(Cookie, "get_encrypted_data", lambda value: f"encrypted:{value}")
+        other = User(email="profile-other@podcast.dev", password="hashed", is_active=True)
+        functional_session.add(other)
+        await functional_session.flush()
+        foreign = Cookie(source_type=SourceType.YOUTUBE, data="foreign-secret", owner_id=other.id)
+        functional_session.add(foreign)
+        await functional_session.commit()
+        user_id, other_id = db_user.id, other.id
+        headers = {"X-Requested-With": "XMLHttpRequest", "Sec-Fetch-Site": "same-origin"}
+
+        created = profile_client.post(
+            "/profile/cookies/",
+            headers=headers,
+            data={"source_type": "YOUTUBE"},
+            files={"file": ("cookies.txt", b"first", "text/plain")},
+        )
+        assert created.status_code == 200, created.text
+        assert "Cookie file saved." in created.text
+        assert 'hx-post="/profile/cookies/YOUTUBE/delete/"' in created.text
+        assert 'aria-label="Replace YouTube cookies"' in created.text
+        assert 'hx-swap-oob="true"' in created.text
+        assert "encrypted:first" not in created.text
+        assert "foreign-secret" not in created.text
+        replaced = profile_client.post(
+            "/profile/cookies/",
+            headers=headers,
+            data={"source_type": "YOUTUBE"},
+            files={"file": ("cookies.txt", b"second", "text/plain")},
+        )
+        assert replaced.status_code == 200, replaced.text
+        functional_session.expire_all()
+        own = list(
+            (
+                await functional_session.scalars(select(Cookie).where(Cookie.owner_id == user_id))
+            ).all()
+        )
+        assert len(own) == 1 and own[0].data == "encrypted:second"
+
+        await functional_session.refresh(db_user)
+        deleted = profile_client.post("/profile/cookies/YOUTUBE/delete/", headers=headers)
+        assert deleted.status_code == 200, deleted.text
+        assert 'aria-label="Replace YouTube cookies"' not in deleted.text
+        functional_session.expire_all()
+        remaining = list((await functional_session.scalars(select(Cookie))).all())
+        assert len(remaining) == 1 and remaining[0].owner_id == other_id
+
+    async def test_upload_rejects_cross_origin_request(
+        self, profile_client: TestClient[PodcastApp]
+    ) -> None:
+        response = profile_client.post(
+            "/profile/cookies/",
+            headers={"X-Requested-With": "XMLHttpRequest", "Sec-Fetch-Site": "cross-site"},
+            data={"source_type": "YOUTUBE"},
+            files={"file": ("cookies.txt", b"secret", "text/plain")},
+        )
+        assert response.status_code == 403
+
+    async def test_delete_explains_linked_episode_restriction(
+        self,
+        profile_client: TestClient[PodcastApp],
+        db_user: User,
+        functional_session: AsyncSession,
+    ) -> None:
+        cookie = Cookie(source_type=SourceType.YOUTUBE, data="encrypted", owner_id=db_user.id)
+        functional_session.add(cookie)
+        await functional_session.commit()
+        podcast = await _create_podcast(functional_session, db_user)
+        await _create_episode(functional_session, db_user, podcast, cookie_id=cookie.id)
+
+        response = profile_client.post(
+            "/profile/cookies/YOUTUBE/delete/",
+            headers={"X-Requested-With": "XMLHttpRequest", "Sec-Fetch-Site": "same-origin"},
+        )
+
+        assert response.status_code == 200
+        assert "Remove those episodes first" in response.text
+        assert await functional_session.get(Cookie, cookie.id) is not None
+
+
+class TestProfilePageManagement:
+    async def test_editors_and_cookie_list_show_only_uploaded_sources(
+        self, profile_client: TestClient[PodcastApp]
+    ) -> None:
+        cookies = profile_client.get("/profile/cookies/")
+        assert cookies.status_code == 200
+        assert "YouTube" not in cookies.text and "Yandex" not in cookies.text
+        cookie_editor = profile_client.get("/profile/editor/?view=cookie&source=YANDEX")
+        assert cookie_editor.status_code == 200
+        assert 'id="cookie-file"' in cookie_editor.text
+        assert 'value="YANDEX" selected' in cookie_editor.text
+        token_editor = profile_client.get("/profile/editor/?view=token")
+        assert token_editor.status_code == 200 and 'id="token-name"' in token_editor.text
+
+    async def test_ip_history_lazy_loads_without_skipping_after_deletion(
+        self,
+        profile_client: TestClient[PodcastApp],
+        db_user: User,
+        functional_session: AsyncSession,
+    ) -> None:
+        created_at = datetime(2027, 1, 1, 12, 30, tzinfo=UTC)
+        entries = [
+            UserIP(hashed_address=f"ip-{index:02d}", user_id=db_user.id, created_at=created_at)
+            for index in range(21)
+        ]
+        functional_session.add_all(entries)
+        await functional_session.commit()
+        first = profile_client.get("/profile/ips/")
+        assert first.status_code == 200
+        assert "ip-20" in first.text and "ip-10" not in first.text
+        assert created_at.strftime("%b %d, %Y, %H:%M") in first.text
+        assert 'hx-trigger="intersect once root:main"' in first.text
+        cursor = re.search(r'hx-get="(/profile/ips/more/\?[^"]+)"', first.text)
+        assert cursor is not None
+        headers = {"X-Requested-With": "XMLHttpRequest", "Sec-Fetch-Site": "same-origin"}
+        deleted = profile_client.post(f"/profile/ips/{entries[-1].id}/delete/", headers=headers)
+        assert deleted.status_code == 200
+        second = profile_client.get(unescape(cursor.group(1)))
+        assert second.status_code == 200
+        assert "ip-10" in second.text and "ip-01" in second.text and "ip-00" not in second.text
+        cursor = re.search(r'hx-get="(/profile/ips/more/\?[^"]+)"', second.text)
+        assert cursor is not None
+        last = profile_client.get(unescape(cursor.group(1)))
+        assert last.status_code == 200 and "ip-00" in last.text
+        assert 'id="profile-ip-more"' not in last.text
+
+    async def test_created_token_authenticates_until_revoked(
+        self, profile_client: TestClient[PodcastApp], functional_session: AsyncSession
+    ) -> None:
+        headers = {"X-Requested-With": "XMLHttpRequest", "Sec-Fetch-Site": "same-origin"}
+        created = profile_client.post(
+            "/profile/tokens/", headers=headers, data={"name": "Client", "expires_in_days": "7"}
+        )
+        assert created.status_code == 200
+        match = re.search(r"<code[^>]*>([^<]+)</code>", created.text)
+        assert match is not None
+        raw_token = match.group(1)
+        authenticated = profile_client.get(
+            "/api/auth/me/", headers={"Authorization": f"Bearer {raw_token}"}
+        )
+        assert authenticated.status_code == 200
+        token = await functional_session.scalar(select(UserAccessToken))
+        assert token is not None and token.token != raw_token
+        token.enabled = False
+        await functional_session.commit()
+        disabled = profile_client.get(
+            "/api/auth/me/", headers={"Authorization": f"Bearer {raw_token}"}
+        )
+        assert disabled.status_code == 401
+        token.enabled = True
+        token.expires_in = utcnow() - timedelta(days=1)
+        await functional_session.commit()
+        expired = profile_client.get(
+            "/api/auth/me/", headers={"Authorization": f"Bearer {raw_token}"}
+        )
+        assert expired.status_code == 401
+        assert (
+            profile_client.post(f"/profile/tokens/{token.id}/delete/", headers=headers).status_code
+            == 200
+        )
+        revoked = profile_client.get(
+            "/api/auth/me/", headers={"Authorization": f"Bearer {raw_token}"}
+        )
+        assert revoked.status_code == 401
+
+    async def test_edit_requires_current_password_and_updates_user(
+        self,
+        profile_client: TestClient[PodcastApp],
+        db_user: User,
+        functional_session: AsyncSession,
+    ) -> None:
+        db_user.password = User.make_password("old-test-password")
+        await functional_session.commit()
+        user_id = db_user.id
+        headers = {"X-Requested-With": "XMLHttpRequest", "Sec-Fetch-Site": "same-origin"}
+        payload = {
+            "email": "updated@podcast.dev",
+            "current_password": "wrong",
+            "password_1": "new-test-password",
+            "password_2": "new-test-password",
+        }
+        rejected = profile_client.post("/profile/edit/", data=payload, headers=headers)
+        assert rejected.status_code == 200 and "Current password is incorrect" in rejected.text
+        functional_session.expire_all()
+        await functional_session.refresh(db_user)
+        assert db_user.email == "functional-user@podcast.dev"
+        payload["current_password"] = "old-test-password"
+        accepted = profile_client.post("/profile/edit/", data=payload, headers=headers)
+        assert accepted.status_code == 200 and "Profile updated" in accepted.text
+        functional_session.expire_all()
+        persisted = await functional_session.get(User, user_id)
+        assert persisted is not None and persisted.email == "updated@podcast.dev"
+        assert persisted.verify_password("new-test-password")
+
+    async def test_edit_rejects_mismatched_passwords_and_cross_origin(
+        self, profile_client: TestClient[PodcastApp]
+    ) -> None:
+        payload = {
+            "email": "updated@podcast.dev",
+            "current_password": "test-password",
+            "password_1": "first-password",
+            "password_2": "different-password",
+        }
+        mismatched = profile_client.post(
+            "/profile/edit/",
+            data=payload,
+            headers={"X-Requested-With": "XMLHttpRequest", "Sec-Fetch-Site": "same-origin"},
+        )
+        assert mismatched.status_code == 200 and "matching new passwords" in mismatched.text
+        cross_origin = profile_client.post(
+            "/profile/edit/",
+            data=payload,
+            headers={"X-Requested-With": "XMLHttpRequest", "Sec-Fetch-Site": "cross-site"},
+        )
+        assert cross_origin.status_code == 403
+
+    async def test_tokens_and_ip_history_are_scoped_to_the_current_user(
+        self,
+        profile_client: TestClient[PodcastApp],
+        db_user: User,
+        functional_session: AsyncSession,
+    ) -> None:
+        other = User(email="profile-foreign@podcast.dev", password="hashed", is_active=True)
+        functional_session.add(other)
+        await functional_session.flush()
+        foreign_token = UserAccessToken(
+            name="foreign token",
+            token="foreign-hash",
+            user_id=other.id,
+            expires_in=utcnow() + timedelta(days=1),
+        )
+        foreign_ip = UserIP(hashed_address="foreign-ip-hash", user_id=other.id)
+        own_ip = UserIP(hashed_address="own-ip-hash", user_id=db_user.id)
+        functional_session.add_all((foreign_token, foreign_ip, own_ip))
+        await functional_session.commit()
+        foreign_token_id, foreign_ip_id = foreign_token.id, foreign_ip.id
+        headers = {"X-Requested-With": "XMLHttpRequest", "Sec-Fetch-Site": "same-origin"}
+        created = profile_client.post(
+            "/profile/tokens/", headers=headers, data={"name": "Personal", "expires_in_days": "7"}
+        )
+        assert created.status_code == 200 and "Copy this token now" in created.text
+        listed = profile_client.get("/profile/tokens/")
+        assert listed.status_code == 200 and "Personal" in listed.text
+        assert "foreign token" not in listed.text and "foreign-hash" not in listed.text
+        ips = profile_client.get("/profile/ips/")
+        assert "own-ip-hash" in ips.text and "foreign-ip-hash" not in ips.text
+        assert (
+            profile_client.post(
+                f"/profile/tokens/{foreign_token_id}/delete/", headers=headers
+            ).status_code
+            == 200
+        )
+        assert (
+            profile_client.post(
+                f"/profile/ips/{foreign_ip_id}/delete/", headers=headers
+            ).status_code
+            == 200
+        )
+        functional_session.expire_all()
+        assert await functional_session.get(UserAccessToken, foreign_token_id) is not None
+        assert await functional_session.get(UserIP, foreign_ip_id) is not None
 
 
 class TestMediaUploadAPI:

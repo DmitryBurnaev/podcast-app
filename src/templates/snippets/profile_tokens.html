@@ -1,0 +1,7 @@
+{% from "snippets/icons.html" import icon_trash %}
+<div id="profile-tokens" class="mt-2" {% if refresh_tokens|default(false) %}hx-swap-oob="true"{% endif %} hx-headers='{"X-Requested-With":"XMLHttpRequest"}'>
+  {% if tokens %}<ul class="divide-y divide-slate-700">{% for token in tokens %}
+    <li class="py-2 flex items-center justify-between gap-2"><div class="min-w-0"><p class="text-sm text-slate-200 break-words">{{ token.name }}</p><p class="text-xs text-slate-400">{% if token.enabled %}Enabled{% else %}Disabled{% endif %} · {{ token.expires_in.strftime('%b %d, %Y') }}</p></div>
+      <button type="button" class="ml-auto -mr-2 shrink-0 p-2 text-slate-400 hover:text-red-400" aria-label="Revoke {{ token.name }}" title="Revoke {{ token.name }}" hx-post="/profile/tokens/{{ token.id }}/delete/" hx-target="#profile-tokens" hx-swap="outerHTML" hx-confirm="Revoke this access token?">{{ icon_trash('w-4 h-4') }}</button></li>
+  {% endfor %}</ul>{% endif %}
+</div>

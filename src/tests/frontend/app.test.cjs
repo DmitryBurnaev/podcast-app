@@ -676,6 +676,7 @@ for (const [action, modalId, autofocus] of [
     ['add-podcast', 'addPodcastModal', false],
     ['add-episode', 'addEpisodeModal', true],
     ['open-detail-edit', 'detailEditModal', false],
+    ['open-profile-drawer', 'profile-drawer', false],
 ]) {
     test(`${action} only focuses an input when it has autofocus`, async () => {
         const page = editingPage(() => assert.fail('Opening a panel must not send a request'));
